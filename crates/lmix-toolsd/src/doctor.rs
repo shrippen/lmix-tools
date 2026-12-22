@@ -29,7 +29,7 @@ fn stops_omt(finding: &Finding) -> bool {
 /// Example:
 ///
 /// ```text
-/// problem  Firewall: ufw blocks 5353/udp (OMT and mDNS)
+/// problem  Firewall: ufw blocks 5353/udp (mDNS)
 ///          fix: sudo ufw allow 5353/udp
 /// ```
 fn lines(finding: &Finding) -> String {

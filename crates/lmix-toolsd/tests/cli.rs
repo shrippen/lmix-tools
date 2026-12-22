@@ -106,6 +106,52 @@ fn a_silent_firewalld_counts_as_running() {
     assert!(text.contains("firewalld runs, but"), "{text}");
 }
 
+/// A zone of its own that accepts everything, without any port listed.
+#[test]
+fn a_zone_that_accepts_all_is_open() {
+    let script = "#!/bin/sh\ncase \"$*\" in\n\
+                  --state) echo running ;;\n\
+                  --get-default-zone) echo lab ;;\n\
+                  *--list-all) echo '  target: ACCEPT' ;;\n\
+                  esac\n";
+    let folder = fake_firewalld("accepting", script);
+
+    let out = command("doctor-accepting", &["doctor"])
+        .env("PATH", &folder)
+        .output()
+        .unwrap();
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("(zone lab) lets mDNS"), "{text}");
+    assert!(!text.contains("(zone lab) blocks"), "{text}");
+}
+
+/// Sources are then found through the server, not by mDNS.
+#[test]
+fn with_a_discovery_server_blocked_mdns_is_a_note() {
+    let script = "#!/bin/sh\ncase \"$*\" in\n\
+                  --state) echo running ;;\n\
+                  --get-default-zone) echo public ;;\n\
+                  esac\n";
+    let folder = fake_firewalld("server-firewalld", script);
+    let mut doctor = command("doctor-server", &["doctor"]);
+    let settings = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("doctor-server/.OMT");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(
+        settings.join("settings.xml"),
+        "<Settings><DiscoveryServer>omt://10.0.0.3:6399</DiscoveryServer></Settings>",
+    )
+    .unwrap();
+
+    let out = doctor.env("PATH", &folder).output().unwrap();
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("note     Firewall: firewalld (zone public) blocks 5353/udp"),
+        "{text}"
+    );
+}
+
 /// A firewalld that lets ssh in and nothing else.
 #[test]
 fn the_doctor_names_a_blocked_port() {

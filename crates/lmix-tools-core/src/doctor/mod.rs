@@ -56,7 +56,7 @@ pub fn examine() -> Vec<Finding> {
         .flatten()
         .map(|interface| interface.name.as_str())
         .collect();
-    findings.extend(firewall::examine(&names));
+    findings.extend(firewall::examine(&names, discovery()));
     findings
 }
 

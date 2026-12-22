@@ -1,6 +1,7 @@
 //! firewalld: one gate for each zone that holds an active interface.
 
 use super::{judge, range, run, transport_of, Access, Gate, Need, Rule, Transport};
+use crate::doctor::interfaces::Discovery;
 use crate::doctor::ports::MDNS;
 use crate::doctor::Finding;
 use std::collections::BTreeMap;
@@ -10,6 +11,8 @@ pub const PROGRAM: &str = "firewall-cmd";
 const TRUSTED: &str = "trusted";
 /// Holds Docker's bridge, never the network of the sources.
 const CONTAINERS: &str = "docker";
+/// The line of a zone that lets everything in.
+const ACCEPTS: &str = "target: ACCEPT";
 const MDNS_SERVICE: &str = "mdns";
 
 /// A zone, its interfaces and what it lets in.
@@ -17,6 +20,8 @@ struct Zone<'a> {
     name: &'a str,
     interfaces: Vec<&'a str>,
     rules: Vec<Rule>,
+    /// What happens to traffic that no rule names.
+    unnamed: Access,
 }
 
 pub fn unread() -> Vec<Finding> {
@@ -27,7 +32,7 @@ pub fn unread() -> Vec<Finding> {
     )]
 }
 
-pub fn examine(interfaces: &[&str]) -> Vec<Finding> {
+pub fn examine(interfaces: &[&str], discovery: Discovery) -> Vec<Finding> {
     let (Ok(default), Ok(active)) = (
         run(PROGRAM, &["--get-default-zone"]),
         run(PROGRAM, &["--get-active-zones"]),
@@ -44,31 +49,35 @@ pub fn examine(interfaces: &[&str]) -> Vec<Finding> {
         ) else {
             return unread();
         };
+        // Without it the ports and services alone tell.
+        let all = run(PROGRAM, &[&option, "--list-all"]).unwrap_or_default();
         read.push(Zone {
             name,
             interfaces,
             rules: rules(&ports, &services),
+            unnamed: unnamed(name, &all),
         });
     }
-    judge_zones(read)
+    judge_zones(read, discovery)
 }
 
-fn judge_zones(zones: Vec<Zone>) -> Vec<Finding> {
+fn judge_zones(zones: Vec<Zone>, discovery: Discovery) -> Vec<Finding> {
     let gates: Vec<_> = zones
         .into_iter()
         .filter(|zone| zone.name != CONTAINERS)
         .map(gate)
         .collect();
-    judge(&gates)
+    if gates.is_empty() {
+        return vec![Finding::Note(format!(
+            "Firewall: firewalld has no zone to check: every active interface is in zone \
+             {CONTAINERS}"
+        ))];
+    }
+    judge(&gates, discovery)
 }
 
 fn gate(zone: Zone) -> Gate {
     let name = zone.name.to_owned();
-    let default = if name == TRUSTED {
-        Access::Open
-    } else {
-        Access::Blocked
-    };
     Gate {
         name: format!("firewalld (zone {name})"),
         interfaces: zone
@@ -77,9 +86,19 @@ fn gate(zone: Zone) -> Gate {
             .map(|&name| name.to_owned())
             .collect(),
         rules: zone.rules,
-        default,
+        default: zone.unnamed,
         fix: Box::new(move |missing| fix(&name, missing)),
     }
+}
+
+/// A zone accepts what nothing names when `--list-all` says
+/// `target: ACCEPT`, and `trusted` always does.
+fn unnamed(zone: &str, list_all: &str) -> Access {
+    let accepts = list_all.lines().any(|line| line.trim() == ACCEPTS);
+    if accepts || zone == TRUSTED {
+        return Access::Open;
+    }
+    Access::Blocked
 }
 
 /// The zones of the interfaces; one that no zone names is in the default.
@@ -176,6 +195,7 @@ mod tests {
             name,
             interfaces: vec![interface],
             rules: rules(ports, ""),
+            unnamed: Access::Blocked,
         }
     }
 
@@ -221,10 +241,10 @@ mod tests {
 
     #[test]
     fn a_closed_zone_beside_an_open_one_is_a_note() {
-        let findings = judge_zones(vec![
-            zone("home", "eth0", EVERYTHING),
-            zone("public", "wg0", ""),
-        ]);
+        let findings = judge_zones(
+            vec![zone("home", "eth0", EVERYTHING), zone("public", "wg0", "")],
+            Discovery::Mdns,
+        );
 
         assert_eq!(stops(&findings), [], "{findings:?}");
         let noted = findings.iter().any(|finding| {
@@ -236,7 +256,10 @@ mod tests {
 
     #[test]
     fn closed_in_every_zone_is_a_problem() {
-        let findings = judge_zones(vec![zone("home", "eth0", ""), zone("public", "wg0", "")]);
+        let findings = judge_zones(
+            vec![zone("home", "eth0", ""), zone("public", "wg0", "")],
+            Discovery::Mdns,
+        );
 
         assert!(stops(&findings).contains(&Stops::Omt), "{findings:?}");
     }
@@ -244,12 +267,27 @@ mod tests {
     /// Its open bridge must not excuse the closed network.
     #[test]
     fn dockers_zone_opens_nothing() {
-        let findings = judge_zones(vec![
-            zone(CONTAINERS, "docker0", EVERYTHING),
-            zone("public", "eth0", ""),
-        ]);
+        let findings = judge_zones(
+            vec![
+                zone(CONTAINERS, "docker0", EVERYTHING),
+                zone("public", "eth0", ""),
+            ],
+            Discovery::Mdns,
+        );
 
         assert!(stops(&findings).contains(&Stops::Omt), "{findings:?}");
+    }
+
+    #[test]
+    fn no_zone_to_check_is_said() {
+        let docker = zone(CONTAINERS, "eth0", "");
+
+        let findings = judge_zones(vec![docker], Discovery::Mdns);
+
+        assert!(
+            matches!(findings.as_slice(), [Finding::Note(text)] if text.contains("no zone")),
+            "{findings:?}"
+        );
     }
 
     #[test]
