@@ -342,6 +342,7 @@ anderen Geräten weiter: ohne Installation, über VPN und andere Netze
 
 | # | Frage | Vorschlag |
 |---|---|---|
+| T-E.9 | NDI im Original aufnehmen (TRC.1), NDI HX senden (TSC.6) und NDI in 16 Bit empfangen (TMO.6): `ndisrc`/`ndisink` können das mit dem freien NDI-SDK nicht; das Advanced SDK hat eigene Lizenzbedingungen. Vor T2 zu entscheiden | Für NDI einschränken (Aufnahme neu kodiert, kein HX-Senden, kein HDR); OMT kann alles außer HX |
 
 ### 6.3 Gemeinsamer Code mit lmix und Programme (T-E.8)
 
