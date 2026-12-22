@@ -6,6 +6,9 @@
 #   scripts/check.sh omt    everything that needs the real libomt; itself needs
 #                           Avahi and IPv6, and what build-libomt.sh needs
 #                           unless OMT_LIBRARY_PATH names a built one
+#   scripts/check.sh sound  the audio bridge between devices without hardware;
+#                           needs what omt needs, PipeWire, its PulseAudio side
+#                           and WirePlumber
 #   scripts/check.sh ui     lints and tests of the window (needs Qt 6)
 #   scripts/check.sh window the window with a source, on a screen nobody sees;
 #                           needs what omt and ui need, Xvfb, openbox, xdotool
@@ -41,6 +44,12 @@ omt() {
     cargo test --locked -p lmix-toolsd --test cli -- --ignored
 }
 
+sound() {
+    with_omt
+    scripts/with-pipewire.sh \
+        cargo test --locked -p lmix-tools-core --test bridge -- --ignored --test-threads=1
+}
+
 ui() {
     cargo clippy --locked -p lmix-tools --all-targets -- -D warnings
     cargo test --locked -p lmix-tools
@@ -63,7 +72,8 @@ window() {
 case "${1:-}" in
     core) core ;;
     omt) omt ;;
+    sound) sound ;;
     ui) ui ;;
     window) window ;;
-    *) echo "usage: scripts/check.sh core|omt|ui|window" >&2; exit 2 ;;
+    *) echo "usage: scripts/check.sh core|omt|sound|ui|window" >&2; exit 2 ;;
 esac

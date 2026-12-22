@@ -3,6 +3,7 @@
 
 use crate::screen::Screen;
 use lmix_netsource::{Finder, Protocol, Source};
+use lmix_tools_core::devices::{self, Way};
 use lmix_tools_core::monitor::{self, Monitor, Pace, Scan, Signal, Speaker, Stream, Tally};
 use serde::{Deserialize, Serialize};
 use std::ffi::c_void;
@@ -290,7 +291,7 @@ impl Session {
 
     /// Takes a moment, so it is not part of `state`.
     pub fn find_outputs(&mut self) {
-        self.outputs = monitor::outputs();
+        self.outputs = devices::names(Way::Output);
     }
 
     fn restart(&mut self) {

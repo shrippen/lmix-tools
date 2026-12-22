@@ -42,23 +42,62 @@ pub fn add(
     Ok(())
 }
 
+/// The same for a source of sound alone.
+///
+/// ```text
+///  audio ─ tee ┬─ queue ─ omtsink.audio
+///              └─ queue ─ ndisink
+/// ```
+pub fn add_sound(
+    pipeline: &gst::Pipeline,
+    protocols: &[Protocol],
+    name: &str,
+    audio: &gst::Element,
+) -> Result<(), Error> {
+    let tee = make("tee")?;
+    pipeline.add(&tee)?;
+    audio.link(&tee)?;
+
+    for protocol in protocols {
+        protocol.check()?;
+        let (sink, pad) = match protocol {
+            Protocol::Omt => (omt_sink(name)?, "audio"),
+            Protocol::Ndi => (ndi_sink(name)?, "sink"),
+        };
+        let queue = make("queue")?;
+        pipeline.add_many([&queue, &sink])?;
+        tee.link(&queue)?;
+        queue.link_pads(Some("src"), &sink, Some(pad))?;
+    }
+    Ok(())
+}
+
 /// The element with the pads `video` and `audio`.
 fn sender(pipeline: &gst::Pipeline, protocol: Protocol, name: &str) -> Result<gst::Element, Error> {
     match protocol {
         Protocol::Omt => {
-            let sink = make("omtsink")?;
-            sink.set_property("omt-name", name);
+            let sink = omt_sink(name)?;
             pipeline.add(&sink)?;
             Ok(sink)
         }
         Protocol::Ndi => {
             let combiner = make("ndisinkcombiner")?;
-            let sink = make("ndisink")?;
-            sink.set_property("ndi-name", name);
-            link(pipeline, &[&combiner, &sink])?;
+            link(pipeline, &[&combiner, &ndi_sink(name)?])?;
             Ok(combiner)
         }
     }
+}
+
+fn omt_sink(name: &str) -> Result<gst::Element, Error> {
+    let sink = make("omtsink")?;
+    sink.set_property("omt-name", name);
+    Ok(sink)
+}
+
+fn ndi_sink(name: &str) -> Result<gst::Element, Error> {
+    let sink = make("ndisink")?;
+    sink.set_property("ndi-name", name);
+    Ok(sink)
 }
 
 /// The protocols to send with when none is asked for: all that work here.
