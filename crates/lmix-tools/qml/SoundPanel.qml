@@ -28,6 +28,13 @@ Panel {
             onToggled: panel.change(o => o.muted = checked)
         }
 
+        Text {
+            visible: panel.now.sound !== null && panel.now.sound.channels > 2
+            text: qsTr("Channels 1 and 2 are heard.")
+            color: KanteStyle.textColor
+            font: KanteStyle.smallFont
+        }
+
         KanteSectionLabel { text: qsTr("Output") }
         KanteComboBox {
             objectName: "output"

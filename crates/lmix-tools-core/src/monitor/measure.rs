@@ -61,7 +61,8 @@ pub struct Values {
 struct State {
     values: Values,
     last_time: Option<gst::ClockTime>,
-    last_arrival: Option<Instant>,
+    last_picture: Option<Instant>,
+    last_sound: Option<Instant>,
     window: Option<(Instant, u32)>,
     peaks: Vec<f32>,
 }
@@ -73,7 +74,9 @@ pub struct Meter(Arc<Mutex<State>>);
 impl Meter {
     pub fn read(&self) -> Values {
         let mut state = self.0.lock().unwrap();
-        let silent = state.last_arrival.map(|last| last.elapsed() > SILENCE);
+        // Sound alone counts for a source that never sent a picture.
+        let last = state.last_picture.or(state.last_sound);
+        let silent = last.map(|last| last.elapsed() > SILENCE);
 
         state.values.signal = match silent {
             None => Signal::Waiting,
@@ -122,7 +125,7 @@ impl Meter {
                 }
                 Data::Buffer(buffer) => {
                     if let Ok(map) = buffer.map_readable() {
-                        state.sound(&map);
+                        state.sound(&map, Instant::now());
                     }
                 }
             }
@@ -132,7 +135,11 @@ impl Meter {
 
 impl State {
     fn picture(&mut self, time: Option<gst::ClockTime>, now: Instant) {
-        self.last_arrival = Some(now);
+        // After a pause the source may have begun anew.
+        if self.last_picture.is_some_and(|last| now - last > SILENCE) {
+            self.last_time = None;
+        }
+        self.last_picture = Some(now);
         self.values.lost += self.missing_before(time);
         self.last_time = time;
 
@@ -162,7 +169,8 @@ impl State {
         ((gap / frame).round() as u64).saturating_sub(1)
     }
 
-    fn sound(&mut self, data: &[u8]) {
+    fn sound(&mut self, data: &[u8], now: Instant) {
+        self.last_sound = Some(now);
         let channels = self.values.sound.as_ref().map_or(1, |sound| sound.channels);
         self.peaks.resize(channels, 0.0);
 
@@ -235,6 +243,31 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_of_the_source_loses_no_pictures() {
+        let mut state = at_50_fps();
+        let start = Instant::now();
+        for seconds in [0, 10] {
+            let time = gst::ClockTime::from_seconds(seconds);
+            state.picture(Some(time), start + time.into());
+        }
+        assert_eq!(state.values.lost, 0);
+    }
+
+    #[test]
+    fn sound_alone_is_a_signal_but_not_for_a_lost_picture() {
+        let meter = Meter::default();
+        let mut state = meter.0.lock().unwrap();
+        state.sound(&[], Instant::now());
+        drop(state);
+        assert_eq!(meter.read().signal, Signal::Present);
+
+        let mut state = meter.0.lock().unwrap();
+        state.picture(None, Instant::now() - 2 * SILENCE);
+        drop(state);
+        assert_eq!(meter.read().signal, Signal::Lost);
+    }
+
+    #[test]
     fn the_rate_is_what_comes_not_what_is_promised() {
         let mut state = at_50_fps();
         let start = Instant::now();
@@ -254,7 +287,7 @@ mod tests {
                 channels: 2,
             });
             let samples = [0.5f32, 0.0, -1.0, 0.0].map(f32::to_ne_bytes);
-            state.sound(samples.as_flattened());
+            state.sound(samples.as_flattened(), Instant::now());
         }
         assert_eq!(meter.read().peaks_dbfs, [0.0, f64::NEG_INFINITY]);
         assert!(meter.read().peaks_dbfs.is_empty());

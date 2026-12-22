@@ -38,6 +38,36 @@ pub fn sink(output: Option<&str>) -> Result<gst::Element, Error> {
     }
 }
 
+/// Has `convert` give the first two channels of what arrives at `pad`; a
+/// single one goes to both sides. Beyond two, network sources number their
+/// channels without a place in the room, and `audioconvert` alone then
+/// refuses a stereo output.
+pub fn hear_two(pad: &gst::Pad, convert: &gst::Element) {
+    let convert = convert.downgrade();
+    pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        let caps = match info.event().map(|event| event.view()) {
+            Some(gst::EventView::Caps(event)) => event.caps(),
+            _ => return gst::PadProbeReturn::Ok,
+        };
+        let channels = caps
+            .structure(0)
+            .and_then(|caps| caps.get::<i32>("channels").ok());
+        if let (Some(channels), Some(convert)) = (channels, convert.upgrade()) {
+            convert.set_property("mix-matrix", first_two(channels));
+        }
+        gst::PadProbeReturn::Ok
+    });
+}
+
+/// A row for each side, with a share of each channel.
+fn first_two(channels: i32) -> gst::Array {
+    let side = |heard: i32| {
+        let heard = heard.min(channels - 1);
+        gst::Array::new((0..channels).map(|channel| if channel == heard { 1f32 } else { 0.0 }))
+    };
+    gst::Array::new([side(0), side(1)])
+}
+
 /// Shortens the buffer of whatever sink the pipeline ends in; an
 /// `autoaudiosink` picks it later.
 pub fn hurry(pipeline: &gst::Pipeline) {

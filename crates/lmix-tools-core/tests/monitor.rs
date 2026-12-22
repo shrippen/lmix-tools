@@ -2,9 +2,11 @@
 //! libomt (`scripts/check.sh omt`). Muted: a machine may have a speaker.
 
 use gstreamer as gst;
+use gstreamer::prelude::*;
 use lmix_netsource::{Protocol, Source};
 use lmix_tools_core::monitor::{Monitor, Pace, Scan, Settings, Signal, Speaker, Stream, Tally};
 use lmix_tools_core::patterns;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -81,6 +83,40 @@ fn the_values_are_read_without_a_lost_picture() {
     wait_for(&monitor, "the return", |monitor| {
         monitor.values().signal == Signal::Present
     });
+}
+
+/// A screen that is `SLOW` behind when it keeps time.
+const SLOW: Duration = Duration::from_millis(300);
+
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn at_the_lowest_latency_a_picture_waits_for_nothing() {
+    let (source, sender) = send("Immediate");
+    let _sending = patterns::start(&sender).unwrap();
+
+    let screen = screen();
+    screen.set_property("ts-offset", SLOW.as_nanos() as i64);
+    screen.set_property("signal-handoffs", true);
+    let waits = Arc::new(Mutex::new(Vec::new()));
+    let seen = waits.clone();
+    screen.connect("handoff", false, move |values| {
+        let screen = values[0].get::<gst::Element>().unwrap();
+        let picture = values[1].get::<gst::Buffer>().unwrap();
+        let now = screen.current_running_time()?;
+        seen.lock()
+            .unwrap()
+            .push(now.saturating_sub(picture.pts()?));
+        None
+    });
+    let settings = Settings {
+        pace: Pace::Immediate,
+        ..muted(source)
+    };
+    let monitor = Monitor::start(&settings, vec![screen]).unwrap();
+    wait_for(&monitor, "pictures", |_| waits.lock().unwrap().len() > 50);
+
+    let wait = waits.lock().unwrap().pop().unwrap();
+    assert!(wait.nseconds() < SLOW.as_nanos() as u64 / 2, "{wait}");
 }
 
 #[test]

@@ -88,6 +88,9 @@ impl Monitor {
         let pipeline = gst::Pipeline::new();
         speaker::hurry(&pipeline);
         let meter = Meter::default();
+        if settings.pace == Pace::Immediate {
+            pictures.iter().for_each(show_at_once);
+        }
         let volume = make("volume")?;
         let sink = speaker::sink(settings.output.as_deref())?;
 
@@ -107,6 +110,7 @@ impl Monitor {
             },
         )?;
         if settings.pace == Pace::Immediate && settings.source.protocol == Protocol::Omt {
+            // For the sound; the pictures wait for nothing anyway.
             receiver.set_property("latency", 0u32);
         }
 
@@ -170,6 +174,17 @@ impl Monitor {
     }
 }
 
+/// Else each picture waits until its sound is out.
+fn show_at_once(picture: &gst::Element) {
+    let Some(bin) = picture.downcast_ref::<gst::Bin>() else {
+        picture.set_property("sync", false);
+        return;
+    };
+    for sink in bin.iterate_sinks().into_iter().flatten() {
+        sink.set_property("sync", false);
+    }
+}
+
 /// What is linked once the source sends it.
 struct Branches {
     meter: Meter,
@@ -205,6 +220,8 @@ impl Branches {
             .measure_audio(&format.static_pad("src").expect("capsfilter has one"));
 
         let convert = make("audioconvert")?;
+        let arrival = first.static_pad("sink").expect("audioconvert has one");
+        speaker::hear_two(&arrival, &convert);
         let resample = make("audioresample")?;
         let elements = [
             &queue,
@@ -247,6 +264,45 @@ impl Traffic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gstreamer_app as gst_app;
+
+    /// A sound card with two channels takes a source with eight.
+    #[test]
+    fn of_many_channels_two_are_heard() {
+        crate::start_engine().unwrap();
+        // As OMT and NDI have them: numbered, without a place in the room.
+        let caps = "audio/x-raw,format=F32LE,layout=interleaved,rate=48000,\
+                    channels=8,channel-mask=(bitmask)0";
+        let source = gst_app::AppSrc::builder().format(gst::Format::Time);
+        let source = source.caps(&caps.parse().unwrap()).build();
+        let card =
+            "capsfilter caps=audio/x-raw,format=F32LE,channels=2 ! appsink name=out sync=false";
+        let card = gst::parse::bin_from_description(card, true).unwrap();
+        let out = card.by_name("out").unwrap();
+        let out = out.downcast::<gst_app::AppSink>().unwrap();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add(&source).unwrap();
+
+        let branches = Branches {
+            meter: Meter::default(),
+            pictures: Vec::new(),
+            volume: make("volume").unwrap(),
+            sink: card.upcast(),
+        };
+        let pad = source.static_pad("src").unwrap();
+        branches.audio(&pipeline, &pad).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let samples = [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(f32::to_le_bytes);
+        let samples = gst::Buffer::from_mut_slice(samples.as_flattened().to_vec());
+        source.push_buffer(samples).unwrap();
+        source.end_of_stream().unwrap();
+
+        let heard = out.try_pull_sample(gst::ClockTime::from_seconds(10));
+        let heard = heard.expect("it plays");
+        let heard = heard.buffer().unwrap().map_readable().unwrap();
+        assert_eq!(*heard, *[0.1f32, 0.2].map(f32::to_le_bytes).as_flattened());
+        pipeline.set_state(gst::State::Null).unwrap();
+    }
 
     #[test]
     fn traffic_is_measured_over_a_second_and_across_a_new_connection() {

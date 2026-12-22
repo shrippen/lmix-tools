@@ -9,7 +9,7 @@ use gstreamer_app as gst_app;
 use lmix_netsource::Protocol;
 use lmix_tools_core::{patterns, Tool};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// The program under test, named by the script.
@@ -19,8 +19,10 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const COLOR: [u8; 3] = [0, 200, 0];
 /// Rounding of the video's way there and back.
 const NEAR: i32 = 12;
-const SCREEN: (usize, usize) = (1280, 720);
+const SCREEN: (usize, usize) = (1280, 1024);
 const WINDOW: (usize, usize) = (960, 540);
+/// Within the bar's first button, from the window's bottom left.
+const BUTTON: (usize, usize) = (40, 34);
 
 struct Program {
     child: Child,
@@ -48,12 +50,29 @@ impl Program {
     }
 
     fn press(&self, key: &str) {
+        self.act(&["windowfocus", "sleep", "0.3", "key", key]);
+    }
+
+    /// The button at the left end of the bar opens the sources.
+    fn click_sources(&self, window_height: usize) {
+        let y = (window_height - BUTTON.1).to_string();
+        let to = ["mousemove", &BUTTON.0.to_string(), &y];
+        self.act(&[&to[..], &["sleep", "0.3", "click", "1", "sleep", "0.5"]].concat());
+    }
+
+    fn act(&self, actions: &[&str]) {
         let done = Command::new("xdotool")
             .args(["search", "--sync", "--onlyvisible", "--name", " – Monitor"])
-            .args(["windowfocus", "sleep", "0.3", "key", key])
+            .args(actions)
             .stdout(Stdio::null())
             .status();
-        assert!(done.unwrap().success(), "{key}");
+        assert!(done.unwrap().success(), "{actions:?}");
+    }
+
+    /// Closes the window as its frame would.
+    fn close(mut self) -> ExitStatus {
+        self.act(&["windowquit"]);
+        self.child.wait().unwrap()
     }
 
     fn kept(&self, line: &str) -> bool {
@@ -161,15 +180,24 @@ fn the_window_shows_the_source_and_its_helps() {
     on_air.set_state(gst::State::Null).unwrap();
     wait_for("its end", || !red());
 
-    // Keys, and what is kept of them.
+    // Keys, and what is kept of them; also after a click.
+    program.click_sources(WINDOW.1);
+    program.press("Escape");
     program.press("m");
     wait_for("the sound", || program.kept("muted: false"));
     program.press("i");
     wait_for("the values", || program.kept("values: true"));
     program.press("f");
-    let corner = (SCREEN.0 / 2 + 200, SCREEN.1 - 40);
+    let corner = (SCREEN.0 / 2 + 200, SCREEN.1 - 200);
     wait_for("full screen", || Shot::take().is(corner.0, corner.1, COLOR));
     assert!(program.kept("fullscreen: one"));
+    program.click_sources(SCREEN.1);
+    program.press("Escape");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        program.kept("fullscreen: one"),
+        "Esc closes the panel first"
+    );
     program.press("Escape");
     wait_for("the window", || !Shot::take().is(corner.0, corner.1, COLOR));
 
@@ -178,4 +206,7 @@ fn the_window_shows_the_source_and_its_helps() {
     wait_for("the loss", || !Shot::take().is(inside.0, inside.1, COLOR));
     let _again = send(&name);
     wait_for("the return", || Shot::take().is(inside.0, inside.1, COLOR));
+
+    let status = program.close();
+    assert!(status.success(), "{status}");
 }

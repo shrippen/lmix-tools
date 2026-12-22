@@ -46,5 +46,9 @@ fn main() {
         engine.load(&QUrl::from(MAIN_QML));
     }
 
-    exit(app.as_mut().map_or(1, |app| app.exec()));
+    let code = app.as_mut().map_or(1, |app| app.exec());
+    // Ends the pipeline, which may still draw, while its OpenGL is there.
+    drop(engine);
+    drop(app);
+    exit(code);
 }
