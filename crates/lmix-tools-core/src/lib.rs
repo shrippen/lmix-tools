@@ -1,7 +1,16 @@
 //! The tools without a user interface: their pipelines (LASTENHEFT §6.3).
 //! Both programs, `lmix-toolsd` and `lmix-tools`, build on it.
 
+mod error;
+mod output;
+pub mod patterns;
+mod tool;
+
+pub use error::Error;
+pub use tool::Tool;
+
 use gstreamer as gst;
+use gstreamer::prelude::*;
 use std::path::PathBuf;
 
 const OMT_PLUGIN: &str = "omt";
@@ -37,6 +46,18 @@ fn load_omt() {
 
 fn program_folder() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.to_owned())
+}
+
+fn make(element: &str) -> Result<gst::Element, Error> {
+    let made = gst::ElementFactory::make(element).build();
+    made.map_err(|_| Error::Engine(format!("GStreamer has no element \"{element}\"")))
+}
+
+/// Adds the elements and links them in their order.
+fn link(pipeline: &gst::Pipeline, elements: &[&gst::Element]) -> Result<(), Error> {
+    pipeline.add_many(elements)?;
+    gst::Element::link_many(elements)?;
+    Ok(())
 }
 
 #[cfg(test)]

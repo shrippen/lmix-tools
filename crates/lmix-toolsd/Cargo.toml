@@ -11,3 +11,6 @@ publish.workspace = true
 clap.workspace = true
 lmix-netsource = { path = "../lmix-netsource" }
 lmix-tools-core = { path = "../lmix-tools-core" }
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+signal-hook = "0.4"

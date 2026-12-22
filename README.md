@@ -8,7 +8,8 @@ window, `lmix-toolsd` as a service and on the command line.
 Sibling of [lmix](https://github.com/shrippen/lmix), the live mixer and
 show controller; both share the GStreamer elements and parts of the UI.
 
-Status: the OMT elements for GStreamer and the source list work. Requirements: `docs/LASTENHEFT.md`.
+Status: the OMT elements for GStreamer, the source list and the test
+patterns work. Requirements: `docs/LASTENHEFT.md`.
 
 Build (Rust, GStreamer 1.24 or newer; Qt 6 for the window):
 
@@ -20,6 +21,13 @@ every NDI and OMT program):
 
     lmix-toolsd sources
     lmix-toolsd discovery --ndi 10.0.0.1,10.0.0.2 --omt 10.0.0.3:6399
+
+A test picture and tone, on the command line or as a service
+(`packaging/systemd/lmix-tools-pattern@.service`), whose YAML file takes the
+same options:
+
+    lmix-toolsd pattern --name Stage --pattern motion --size 1280x720 --fps 59.94
+    lmix-toolsd pattern --help
 
 NDI needs its runtime (`libndi.so.6`, from NDI's SDK for Linux) and
 GStreamer's plugin for it, which `scripts/build-gst-ndi.sh` builds.
