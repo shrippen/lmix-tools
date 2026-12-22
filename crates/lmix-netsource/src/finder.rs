@@ -70,6 +70,11 @@ impl Finder {
 
     /// Everything known right now, by machine, then name, then protocol.
     pub fn sources(&self) -> Vec<Source> {
+        // Each coming and going leaves a message nobody else takes.
+        for (_, provider) in &self.providers {
+            while provider.bus().pop().is_some() {}
+        }
+
         let mut sources: Vec<_> = self
             .providers
             .iter()

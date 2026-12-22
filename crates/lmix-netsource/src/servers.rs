@@ -84,7 +84,7 @@ fn read(file: &Path) -> Result<String> {
 /// Other programs read the file at any time, so it changes at once. A link
 /// stays one; what it points at changes.
 fn write(file: &Path, text: &str) -> Result<()> {
-    let target = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
+    let target = target(file);
     let file = target.as_path();
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
@@ -92,6 +92,20 @@ fn write(file: &Path, text: &str) -> Result<()> {
     let new = file.with_extension("new");
     fs::write(&new, text)?;
     fs::rename(new, file)
+}
+
+/// Where a link leads, even when nothing is there yet.
+fn target(file: &Path) -> PathBuf {
+    const MAX_LINKS: usize = 40;
+
+    let mut file = file.to_owned();
+    for _ in 0..MAX_LINKS {
+        let Ok(next) = fs::read_link(&file) else {
+            break;
+        };
+        file = file.parent().unwrap_or(Path::new("")).join(next);
+    }
+    file
 }
 
 /// `host`, `host:port` or `[ipv6]:port`. Nothing that would need escaping in
@@ -293,8 +307,8 @@ mod tests {
         let folder = env::temp_dir().join(format!("lmix-servers-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let (file, link) = (folder.join("file"), folder.join("link"));
-        fs::write(&file, "old").unwrap();
-        std::os::unix::fs::symlink(&file, &link).unwrap();
+        // As dotfiles do it: relative, and the file comes later.
+        std::os::unix::fs::symlink("file", &link).unwrap();
 
         write(&link, "new").unwrap();
 
