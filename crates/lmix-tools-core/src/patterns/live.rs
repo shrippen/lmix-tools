@@ -39,12 +39,13 @@ pub fn draw_bar(settings: &Settings, frame: u64, data: &mut [u8]) {
     }
 }
 
-/// Name, time of day and frame number. A frozen way shows at once.
+/// Name, time of day and frame number: a frozen way shows at once. In
+/// Pango's markup, as `textoverlay` reads it.
 pub fn label(settings: &Settings, frame: u64) -> String {
     let time = glib::DateTime::now_local().and_then(|now| now.format("%H:%M:%S"));
     format!(
         "{}\n{}  #{frame:07}",
-        settings.name,
+        glib::markup_escape_text(&settings.name),
         time.unwrap_or_default()
     )
 }
@@ -52,6 +53,40 @@ pub fn label(settings: &Settings, frame: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// White pixels of the label as `textoverlay` draws it.
+    fn drawn(name: &str) -> usize {
+        crate::start_engine().unwrap();
+        let settings = Settings {
+            name: name.to_owned(),
+            ..Settings::default()
+        };
+        let pipeline = "videotestsrc num-buffers=1 pattern=black \
+             ! video/x-raw,format=GRAY8,width=640,height=360 ! textoverlay name=label \
+             ! appsink name=out sync=false";
+        let pipeline = gst::parse::launch(pipeline).unwrap();
+        let pipeline = pipeline.downcast::<gst::Bin>().unwrap();
+        let overlay = pipeline.by_name("label").unwrap();
+        overlay.set_property("text", label(&settings, 0));
+        let out = pipeline.by_name("out").unwrap();
+        let out = out.downcast::<gstreamer_app::AppSink>().unwrap();
+
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let sample = out.pull_sample().unwrap();
+        pipeline.set_state(gst::State::Null).unwrap();
+
+        let map = sample.buffer().unwrap().map_readable().unwrap();
+        map.iter().filter(|pixel| **pixel > 200).count()
+    }
+
+    #[test]
+    fn any_name_can_be_drawn() {
+        let plain = drawn("Ton + Bild");
+        assert!(plain > 0);
+        for name in ["Ton & Bild", "Ton < Bild", "<b>Bild"] {
+            assert!(drawn(name) > plain / 2, "{name}");
+        }
+    }
 
     #[test]
     fn frames_are_counted_at_odd_rates() {

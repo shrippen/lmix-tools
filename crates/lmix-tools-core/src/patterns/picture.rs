@@ -1,10 +1,7 @@
 //! The still part of every test picture, drawn straight as UYVY: so a bar
 //! has exactly the code values the standard gives it.
 
-use super::Pattern;
-
-/// HD and larger is BT.709, everything below BT.601.
-const HD_HEIGHT: usize = 720;
+use super::{Pattern, HD_HEIGHT};
 
 /// R', G' and B' from 0 to 1. Below 0 and above 1 there is headroom.
 type Rgb = [f32; 3];
