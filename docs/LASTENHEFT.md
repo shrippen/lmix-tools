@@ -374,7 +374,7 @@ in lmix ab; lmix nimmt die gemeinsamen Teile von hier.
   strom wie von lmix tools geladen, ohne dass einer den anderen baut.
 - **Rust-Crates** für Logik ohne Oberfläche (Quellen finden, Tally,
   PTZ/VISCA), als git-Abhängigkeit mit fester Revision in lmix.
-- **QML-Bausteine**: Allgemeines nach Kante (Regel `agent.md`);
+- **QML-Bausteine**: Allgemeines nach Kante (Regel `RULES.md`);
   Medienspezifisches (Videofläche, Quellenauswahl) in `lmix-media-qt`.
 - Teile von lmix ziehen erst um, wenn lmix tools sie braucht, je in einem
   PR in beiden Repos (lmix stellt im selben Zug um).
