@@ -4,6 +4,7 @@
 mod firewalld;
 mod ufw;
 
+use super::interfaces::Discovery;
 use super::ports::{MDNS, NDI_FIRST, NDI_SERVER, OMT_SENDERS};
 use super::{Finding, Stops};
 use std::fmt;
@@ -81,22 +82,30 @@ fn needs() -> [(Stops, Vec<Need>); 3] {
 
 fn purpose(stops: Stops) -> &'static str {
     match stops {
-        Stops::Omt => "mDNS, to find sources",
-        Stops::Sending => "OMT sending: other machines cannot receive this one's sources",
+        Stops::Omt => "mDNS",
+        Stops::Sending => "OMT senders",
         Stops::Ndi => "NDI",
     }
 }
 
+/// What a closed port leads to, where its purpose does not say it.
+fn consequence(stops: Stops) -> &'static str {
+    match stops {
+        Stops::Sending => ": other machines cannot receive this one's sources",
+        Stops::Omt | Stops::Ndi => "",
+    }
+}
+
 /// `interfaces` are the active ones; firewalld sorts them into zones.
-pub fn examine(interfaces: &[&str]) -> Vec<Finding> {
+pub fn examine(interfaces: &[&str], discovery: Discovery) -> Vec<Finding> {
     match run(firewalld::PROGRAM, &["--state"]) {
-        Ok(_) => return firewalld::examine(interfaces),
+        Ok(_) => return firewalld::examine(interfaces, discovery),
         // Only a running one keeps its caller waiting.
         Err(Failure::Silent) => return firewalld::unread(),
         Err(Failure::Missing | Failure::Failed) => {}
     }
     if ufw::is_on() {
-        return ufw::examine();
+        return ufw::examine(discovery);
     }
 
     let ports: Vec<_> = needs()
@@ -186,8 +195,18 @@ struct Gate {
     fix: Fix,
 }
 
-/// A closed gate is a problem only when no other one lets the same in.
-fn judge(gates: &[Gate]) -> Vec<Finding> {
+/// How much a closed port matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Weight {
+    Problem,
+    /// Another gate lets the same in.
+    OpenElsewhere,
+    /// mDNS, while a discovery server lists the sources.
+    ServerListed,
+}
+
+/// A closed gate is a problem only when nothing else does its job.
+fn judge(gates: &[Gate], discovery: Discovery) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (stops, needs) in needs() {
         let verdicts: Vec<_> = gates
@@ -197,16 +216,23 @@ fn judge(gates: &[Gate]) -> Vec<Finding> {
         let elsewhere = verdicts
             .iter()
             .any(|(_, verdict)| verdict.blocked.is_empty());
+        let weight = if stops == Stops::Omt && discovery == Discovery::Server {
+            Weight::ServerListed
+        } else if elsewhere {
+            Weight::OpenElsewhere
+        } else {
+            Weight::Problem
+        };
         findings.extend(
             verdicts
                 .iter()
-                .map(|(gate, verdict)| finding(gate, verdict, stops, elsewhere)),
+                .map(|(gate, verdict)| finding(gate, verdict, stops, weight)),
         );
     }
     findings
 }
 
-fn finding(gate: &Gate, verdict: &Verdict, stops: Stops, elsewhere: bool) -> Finding {
+fn finding(gate: &Gate, verdict: &Verdict, stops: Stops, weight: Weight) -> Finding {
     let (name, purpose) = (&gate.name, purpose(stops));
     if verdict.blocked.is_empty() && verdict.senders.is_empty() {
         return Finding::Ok(format!("Firewall: {name} lets {purpose} in"));
@@ -220,17 +246,21 @@ fn finding(gate: &Gate, verdict: &Verdict, stops: Stops, elsewhere: bool) -> Fin
 
     let ports: Vec<_> = verdict.blocked.iter().map(Need::to_string).collect();
     let text = format!("Firewall: {name} blocks {} ({purpose})", ports.join(", "));
+    let then = consequence(stops);
     let remedy = (gate.fix)(&verdict.blocked);
-    if elsewhere {
-        return Finding::Note(format!(
-            "{text} on {}. If sources belong there: {remedy}",
+    match weight {
+        Weight::Problem => Finding::Problem {
+            text: format!("{text}{then}"),
+            remedy: Some(remedy),
+            stops,
+        },
+        Weight::OpenElsewhere => Finding::Note(format!(
+            "{text} on {}{then}. If sources belong there: {remedy}",
             gate.interfaces.join(", ")
-        ));
-    }
-    Finding::Problem {
-        text,
-        remedy: Some(remedy),
-        stops,
+        )),
+        Weight::ServerListed => Finding::Note(format!(
+            "{text}; OMT asks its discovery server. For mDNS: {remedy}"
+        )),
     }
 }
 
