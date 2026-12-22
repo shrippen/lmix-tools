@@ -416,7 +416,19 @@ fn a_name_of_another_process_is_an_error() {
     let other = found_other(&name);
 
     let second = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
-    let refused = second.0.set_state(gst::State::Ready).is_err();
+    let sink = second.0.upcast_ref::<gst::Bin>();
+    let sink = sink
+        .iterate_sinks()
+        .find(|sink| sink.has_property("omt-name"));
+    let refused = std::thread::scope(|scope| {
+        let start = scope.spawn(|| second.0.set_state(gst::State::Ready).is_err());
+        // It is trying for a while; its settings can be read meanwhile.
+        sleep(Duration::from_millis(500));
+        let asked = Instant::now();
+        let _ = sink.unwrap().property_value("quality");
+        assert!(asked.elapsed() < Duration::from_millis(500));
+        start.join().unwrap()
+    });
 
     end(other);
     assert!(refused);

@@ -210,11 +210,15 @@ impl OmtSink {
     fn open(&self) -> Result<(), gst::ErrorMessage> {
         omt::load().map_err(|missing| gst::error_msg!(gst::LibraryError::Init, ("{missing}")))?;
 
-        let settings = self.settings.lock().unwrap();
-        let sender = Sender::new(&settings.name, settings.quality as i32).map_err(|refusal| {
+        // Not locked for long: a name that is taken is tried for seconds.
+        let (name, quality) = {
+            let settings = self.settings.lock().unwrap();
+            (settings.name.clone(), settings.quality as i32)
+        };
+        let sender = Sender::new(&name, quality).map_err(|refusal| {
             gst::error_msg!(
                 gst::ResourceError::OpenWrite,
-                ("OMT does not send as \"{}\": {refusal}", settings.name)
+                ("OMT does not send as \"{name}\": {refusal}")
             )
         })?;
 

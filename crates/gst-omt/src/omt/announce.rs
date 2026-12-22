@@ -207,8 +207,8 @@ mod tests {
 
     #[test]
     fn nobody_waits_for_avahi_with_a_discovery_server() {
-        let start = Instant::now();
-        announce(Silence::Normal, || Some(())).unwrap();
+        // From its turn on: the other tests announce too.
+        let start = announce(Silence::Normal, || Some(Instant::now())).unwrap();
         assert!(start.elapsed() < PATIENCE / 2);
     }
 
