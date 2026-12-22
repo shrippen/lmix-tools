@@ -1,0 +1,19 @@
+# A test picture that is always there, one per settings file:
+# ~/.config/lmix-tools/pattern-stage.yaml belongs to
+#
+#   systemctl --user enable --now lmix-tools-pattern@stage
+#
+# Without a login, after `loginctl enable-linger`.
+
+[Unit]
+Description=lmix tools test pattern "%i"
+# It fails until the network is there and goes on trying.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=lmix-toolsd pattern --settings %E/lmix-tools/pattern-%i.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

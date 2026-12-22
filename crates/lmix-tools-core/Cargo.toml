@@ -9,3 +9,7 @@ publish.workspace = true
 
 [dependencies]
 gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-audio.workspace = true
+gstreamer-video.workspace = true
+lmix-netsource = { path = "../lmix-netsource" }

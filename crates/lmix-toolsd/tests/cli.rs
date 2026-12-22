@@ -1,7 +1,8 @@
 //! The program as a user calls it.
 
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// Runs it with an empty home and without any OMT or NDI library.
 fn run(home: &str, args: &[&str]) -> Output {
@@ -55,4 +56,41 @@ fn one_wrong_server_changes_nothing() {
     assert!(!out.status.success());
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wrong-server");
     assert!(!home.join(".ndi").exists());
+}
+
+#[test]
+fn a_pattern_without_any_protocol_says_why() {
+    let out = run("pattern", &["pattern", "--size", "320x180"]);
+
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(errors.contains("OMT: The OMT library"), "{errors}");
+}
+
+/// As systemd does it: options from a file, stopped with SIGTERM.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_service_sends_until_it_is_stopped() {
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("pattern.yaml");
+    let name = format!("Service-{}", std::process::id());
+    std::fs::write(
+        &file,
+        format!("name: {name}\nprotocol: omt\nsize: 320x180\n"),
+    )
+    .unwrap();
+    let mut service = Command::new(env!("CARGO_BIN_EXE_lmix-toolsd"))
+        .args(["pattern", "--settings"])
+        .arg(&file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut line = String::new();
+    let mut out = BufReader::new(service.stdout.take().unwrap());
+    out.read_line(&mut line).unwrap();
+    assert_eq!(line, format!("Sending \"{name}\"\n"));
+
+    let pid = service.id().to_string();
+    assert!(Command::new("kill").arg(pid).status().unwrap().success());
+    assert!(service.wait().unwrap().success());
 }
