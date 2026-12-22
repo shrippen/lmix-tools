@@ -131,7 +131,7 @@ Remote), **X** ausgeschlossen (§5). **MS**: Meilenstein (§7). Stand: alle –
 | TGM.6 | Ein Werkzeug kann mehrfach laufen (zwei Monitore, drei Test Patterns), jedes mit eigenem Namen und eigener Einstellung | M | T1 |
 | TGM.7 | Oberfläche aus Kante, de/en (NFA.11), Demo-Modus mit Demodaten für Screenshots (nur intern) | M | T1 |
 | TGM.8 | Aus lmix heraus: Rechtsklick auf eine NDI/OMT-Quelle → „Open in Monitor“, „Analyze“ **(lmix)** | K | T2 |
-| TGM.9 | Zugriffsschutz für API und Browser-Seiten: Voreinstellung nur Loopback (127.0.0.1, ::1); Freigabe ins LAN erst nach Einschalten und nur mit Passwort oder Token, nie ohne; Token widerrufbar. Gilt für lesende und steuernde Zugriffe; eine fremde Webseite im Browser darf die API nicht bedienen (Herkunft prüfen). Der Web Viewer folgt TWV.5 (NFA.12) **(lmix)** | M | T2 |
+| TGM.9 | Zugriffsschutz für API und Browser-Seiten: Voreinstellung nur Loopback (127.0.0.1, ::1); Freigabe ins LAN erst nach Einschalten und nur mit Passwort oder Token, nie ohne; Token widerrufbar. Gilt für lesende und steuernde Zugriffe; eine fremde Webseite im Browser darf die API nicht bedienen (Herkunft prüfen). Gilt ab dem ersten offenen Port (NFA.12) **(lmix)** | M | T1 |
 
 ### 3.2 Monitor (TMO)
 
@@ -285,7 +285,7 @@ anderen Geräten weiter: ohne Installation, über VPN und andere Netze
 | TWV.2 | Mehrere Zuschauer derselben Quelle teilen eine Kodierung; eine Quelle wird nur kodiert, solange jemand zusieht | S | T2 |
 | TWV.3 | Kodierung per GPU, wo vorhanden; Auflösung und Datenrate je Quelle begrenzbar | S | T2 |
 | TWV.4 | Tally und Name der Quelle auf der Seite | K | T3 |
-| TWV.5 | Zugang: standardmäßig nur LAN (NFA.12), Freigabe über Passwort oder Link mit Token | S | T2 |
+| TWV.5 | Zugang nach TGM.9: Freigabe ins LAN nur mit Passwort oder Link mit Token | S | T2 |
 | TWV.6 | Mehrere Quellen als Raster auf der Seite (wie TMO.14, mit Proxy) | K | T3 |
 
 ---
