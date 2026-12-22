@@ -3,8 +3,11 @@
 
 pub mod doctor;
 mod error;
+mod input;
+pub mod monitor;
 mod output;
 pub mod patterns;
+mod speaker;
 mod tool;
 
 pub use error::Error;
@@ -58,6 +61,22 @@ fn make(element: &str) -> Result<gst::Element, Error> {
 fn link(pipeline: &gst::Pipeline, elements: &[&gst::Element]) -> Result<(), Error> {
     pipeline.add_many(elements)?;
     gst::Element::link_many(elements)?;
+    Ok(())
+}
+
+/// Adds the elements to a running pipeline, linked in their order after `pad`.
+fn attach(
+    pipeline: &gst::Pipeline,
+    pad: &gst::Pad,
+    elements: &[&gst::Element],
+) -> Result<(), Error> {
+    link(pipeline, elements)?;
+    for element in elements.iter().rev() {
+        element.sync_state_with_parent()?;
+    }
+    let first = elements[0].static_pad("sink").expect("it takes a stream");
+    pad.link(&first)
+        .map_err(|error| Error::Engine(error.to_string()))?;
     Ok(())
 }
 

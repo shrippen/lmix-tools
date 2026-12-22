@@ -1,11 +1,39 @@
-//! lmix-tools: the tools with a window (Qt Quick).
+//! lmix-tools: the tools with a window (Qt Quick). Today: Monitor.
 
+mod bridge;
+mod screen;
+mod session;
+mod store;
+#[cfg(test)]
+mod window_tests;
+
+use clap::Parser;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 use std::process::exit;
 
 const MAIN_QML: &str = "qrc:/qt/qml/org/lmix/tools/qml/Main.qml";
 
 fn main() {
+    store::set_args(store::Args::parse());
+
+    // qml6glsink draws with the window's own OpenGL.
+    // SAFETY: the only thread so far.
+    unsafe { std::env::set_var("QSG_RHI_BACKEND", "opengl") };
+    if let Err(error) = lmix_tools_core::start_engine() {
+        eprintln!("GStreamer: {error}");
+        exit(1);
+    }
+    // Once loaded, the plugin tells QML about GstGLQt6VideoItem.
+    if gstreamer::ElementFactory::make("qml6glsink")
+        .build()
+        .is_err()
+    {
+        eprintln!(
+            "GStreamer's Qt 6 plugin is missing (Arch: gst-plugin-qml6, Debian: gstreamer1.0-qt6)"
+        );
+        exit(1);
+    }
+
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
 

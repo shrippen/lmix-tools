@@ -7,6 +7,8 @@
 #                           Avahi and IPv6, and what build-libomt.sh needs
 #                           unless OMT_LIBRARY_PATH names a built one
 #   scripts/check.sh ui     lints and tests of the window (needs Qt 6)
+#   scripts/check.sh window the window with a source, on a screen nobody sees;
+#                           needs what omt and ui need, Xvfb, openbox and xdotool
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,18 +21,22 @@ core() {
     cargo test --locked
 }
 
-omt() {
+with_omt() {
     local folder=${OMT_LIBRARY_PATH:-$PWD/target/omt}
     if [ ! -e "$folder/libomt.so" ]; then
         scripts/build-libomt.sh "$folder"
     fi
     export OMT_LIBRARY_PATH=$folder
     # The tools load the plugin's file, and test programs lie elsewhere.
-    cargo build --locked
+    cargo build --locked -p gst-omt
     export GST_PLUGIN_PATH=${CARGO_TARGET_DIR:-$PWD/target}/debug
+}
+
+omt() {
+    with_omt
     cargo test --locked -p gst-omt --test loop -- --ignored
     cargo test --locked -p lmix-netsource --test both -- --ignored
-    cargo test --locked -p lmix-tools-core --test patterns -- --ignored
+    cargo test --locked -p lmix-tools-core --test patterns --test monitor -- --ignored
     cargo test --locked -p lmix-toolsd --test cli -- --ignored
 }
 
@@ -39,9 +45,23 @@ ui() {
     cargo test --locked -p lmix-tools
 }
 
+window() {
+    with_omt
+    cargo build --locked -p lmix-tools
+    export LMIX_TOOLS_PROGRAM=$GST_PLUGIN_PATH/lmix-tools LIBGL_ALWAYS_SOFTWARE=1
+    # Full screen is the window manager's work.
+    xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+        openbox &
+        cargo test --locked -p lmix-tools window_tests -- --ignored
+        result=$?
+        kill $!
+        exit $result'
+}
+
 case "${1:-}" in
     core) core ;;
     omt) omt ;;
     ui) ui ;;
-    *) echo "usage: scripts/check.sh core|omt|ui" >&2; exit 2 ;;
+    window) window ;;
+    *) echo "usage: scripts/check.sh core|omt|ui|window" >&2; exit 2 ;;
 esac

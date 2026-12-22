@@ -43,9 +43,8 @@ Kommuniziere auf Deutsch, Code, Commits und PR-Texte auf Englisch.
 crates/
   gst-omt/          ← GStreamer-Plugin omtsrc/omtsink/Geräteanbieter
   lmix-netsource/   ← Quellen im Netz finden (NDI + OMT)
-  lmix-media-qt/    ← Videofläche, Pegel, Quellenauswahl (cxx-qt + QML); kommt mit dem Monitor
   lmix-tools-core/  ← Werkzeuge ohne Oberfläche (Pipelines, Dienst-API)
   lmix-toolsd/      ← Programm ohne Qt: Dienst, Kommandozeile, Kiosk
-  lmix-tools/       ← Programm mit Oberfläche (Ansichten)
+  lmix-tools/       ← Programm mit Oberfläche (Ansichten); qml/Kante ist eine Kopie (scripts/sync-kante.sh)
 docs/               ← Lastenheft, Quellen, Entscheidungen
 scripts/check.sh    ← was die CI prüft, auch von Hand

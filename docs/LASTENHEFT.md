@@ -343,7 +343,7 @@ anderen Geräten weiter: ohne Installation, über VPN und andere Netze
 
 | # | Frage | Vorschlag |
 |---|---|---|
-| T-E.9 | NDI im Original aufnehmen (TRC.1), NDI HX senden (TSC.6) und NDI in 16 Bit empfangen (TMO.6) und senden (TTP.5): `ndisrc`/`ndisink` können es heute nicht. Den Originalstrom gibt nur das Advanced SDK heraus, mit eigenen Lizenzbedingungen; HX-Senden und 16 Bit fehlen den Elementen selbst. Vor T2 zu entscheiden: einschränken, die Elemente erweitern oder das Advanced SDK nehmen | Für NDI einschränken (Aufnahme neu kodiert, kein HX-Senden, kein HDR); OMT kann alles außer HX |
+| T-E.9 | NDI im Original aufnehmen (TRC.1), NDI HX senden (TSC.6) und NDI in 16 Bit empfangen (TMO.6) und senden (TTP.5): `ndisrc`/`ndisink` können es heute nicht. Den Originalstrom gibt nur das Advanced SDK heraus, mit eigenen Lizenzbedingungen; HX-Senden und 16 Bit fehlen den Elementen selbst. Vor T2 zu entscheiden: einschränken, die Elemente erweitern oder das Advanced SDK nehmen | Für NDI einschränken (Aufnahme neu kodiert, kein HX-Senden, kein HDR); OMT kann alles außer HX. User 2026-12-22: vor T2 zuerst die Lizenz des Advanced SDK prüfen und mit Kosten und Pflichten vorlegen |
 
 ### 6.3 Gemeinsamer Code mit lmix und Programme (T-E.8)
 
@@ -361,8 +361,8 @@ in lmix ab; lmix nimmt die gemeinsamen Teile von hier.
  │                     für die Quellenauswahl (SRC.10) als git-Abhängigkeit
  ├─ lmix-media-qt      Rust + QML (cxx-qt): Videofläche (qml6glsink), Pegel,
  │                     Quellenauswahl. Heute in lmix console-qt
- │                     (LiveView.qml, bridge.rs); zieht hierher um, sobald die
- │                     Tools es brauchen, lmix nutzt es dann von hier
+ │                     (LiveView.qml, bridge.rs) und im Monitor (lmix-tools);
+ │                     entsteht, sobald lmix die Teile von hier nimmt
  ├─ lmix-tools-core    Werkzeuge ohne Oberfläche: Pipelines, Dienst-API
  ├─ lmix-toolsd        Programm ohne Qt: Dienst, Kommandozeile, Kiosk-Monitor
  │                     (Bild direkt über KMS/GL), Weboberfläche
