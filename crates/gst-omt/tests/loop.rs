@@ -275,6 +275,42 @@ fn tally_reaches_the_sender() {
     wait_for("the lamp to go out", || !lamp("tally-program"));
 }
 
+/// Without a picture libomt forgets the tally of a new connection.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn tally_of_sound_alone_reaches_the_sender() {
+    let sender = sender("Sound", "! video/x-raw,format=UYVY");
+    let receiver = receiver(&sender, "media=audio tally-program=true");
+    pull(&receiver.sink("audio"));
+
+    wait_for("the program lamp", || {
+        let stats: gst::Structure = sender.element("out").property("stats");
+        stats.get::<bool>("tally-program").unwrap()
+    });
+}
+
+/// libomt sends on without a word when nobody can find the source.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_name_that_cannot_be_announced_is_an_error() {
+    let _first = sender("Once", "! video/x-raw,format=UYVY");
+    let refused = |name: &str| {
+        let second = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
+        assert!(second.0.set_state(gst::State::Ready).is_err(), "{name}");
+        let bus = second.0.bus().unwrap();
+        let message = bus.pop_filtered(&[gst::MessageType::Error]).unwrap();
+        let gst::MessageView::Error(error) = message.view() else {
+            unreachable!();
+        };
+        error.error().to_string()
+    };
+
+    let taken = refused(&format!("Once-{}", std::process::id()));
+    assert!(taken.contains("already"), "{taken}");
+    let long = refused(&"ü".repeat(40));
+    assert!(long.contains("too long"), "{long}");
+}
+
 #[test]
 #[ignore = "needs libomt, see scripts/check.sh"]
 fn a_source_that_comes_back_is_picked_up() {

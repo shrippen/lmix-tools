@@ -45,6 +45,8 @@ pub struct Receiver {
     /// A frame lives until the next call for its kind: one caller each.
     video: Mutex<()>,
     audio: Mutex<()>,
+    /// What was set here, not the source's over all receivers.
+    tally: Mutex<Tally>,
 }
 
 // SAFETY: libomt takes one thread per kind of frame (libomt.h); the two
@@ -109,6 +111,7 @@ impl Receiver {
             handle,
             video: Mutex::new(()),
             audio: Mutex::new(()),
+            tally: Mutex::default(),
         })
     }
 
@@ -148,6 +151,13 @@ impl Receiver {
     }
 
     pub fn set_tally(&self, tally: Tally) {
+        *self.tally.lock().unwrap() = tally;
+        self.send_tally();
+    }
+
+    /// Tells the source the tally that was set last.
+    pub fn send_tally(&self) {
+        let tally = self.tally.lock().unwrap();
         let mut raw = ffi::Tally {
             preview: tally.preview.into(),
             program: tally.program.into(),

@@ -1,3 +1,4 @@
+use super::announce::{announce, Claim, Refusal};
 use super::ffi::{self, Handle, Library, MediaFrame};
 use super::{Alpha, Matrix, Picture, Scan, Tally};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -10,6 +11,8 @@ const MAX_STRING: usize = 1024;
 pub struct Sender {
     library: &'static Library,
     handle: Handle,
+    /// Freed after `handle`, when the name has left the network.
+    _claim: Claim,
 }
 
 // SAFETY: libomt locks picture, sound and metadata of a sender by itself.
@@ -32,15 +35,21 @@ pub struct AudioFrame<'a> {
 }
 
 impl Sender {
-    /// Announces `name` as `MACHINE (name)`. `None` when libomt refuses,
-    /// e.g. because every port from 6400 to 6600 is taken; its log says why.
-    pub fn new(name: &str, quality: i32) -> Option<Self> {
-        let library = ffi::library().ok()?;
-        let name = CString::new(name).ok()?;
+    /// Announces `name` as `MACHINE (name)`.
+    pub fn new(name: &str, quality: i32) -> Result<Self, Refusal> {
+        let library = ffi::library().map_err(|_| Refusal::NoSender)?;
+        let claim = Claim::new(name)?;
+        let name = CString::new(name).map_err(|_| Refusal::NoSender)?;
 
-        // SAFETY: `name` outlives the call.
-        let handle = unsafe { (library.send_create)(name.as_ptr(), quality) };
-        (!handle.is_null()).then_some(Self { library, handle })
+        announce(|| {
+            // SAFETY: `name` outlives the call.
+            let handle = unsafe { (library.send_create)(name.as_ptr(), quality) };
+            (!handle.is_null()).then_some(Self {
+                library,
+                handle,
+                _claim: claim,
+            })
+        })
     }
 
     /// The name receivers see: `MACHINE (name)`.

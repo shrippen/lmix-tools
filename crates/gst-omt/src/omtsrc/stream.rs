@@ -32,7 +32,7 @@ impl Session {
     pub fn new(receiver: Receiver, latency: gst::ClockTime) -> Self {
         Self {
             receiver,
-            timeline: Mutex::default(),
+            timeline: Mutex::new(Timeline::new(latency.nseconds() as i64)),
             latency,
             group: gst::GroupId::next(),
             playing: AtomicBool::new(false),
@@ -43,7 +43,7 @@ impl Session {
     pub fn set_playing(&self, playing: bool) {
         if playing {
             // Running time stood still in PAUSED; the sender's did not.
-            *self.timeline.lock().unwrap() = Timeline::default();
+            *self.timeline.lock().unwrap() = Timeline::new(self.latency.nseconds() as i64);
         }
         self.playing.store(playing, Ordering::SeqCst);
     }
@@ -72,6 +72,7 @@ pub fn spawn(
         media,
         pad: None,
         format: None,
+        waiting: true,
     };
 
     std::thread::Builder::new()
@@ -115,6 +116,9 @@ struct Stream {
     /// There from the first frame on.
     pad: Option<gst::Pad>,
     format: Option<Format>,
+    /// The last wait for a frame was in vain: the next may be the first of
+    /// a new connection.
+    waiting: bool,
 }
 
 /// The thread's work is over.
@@ -135,6 +139,7 @@ impl Stream {
                 let arrival = element.current_running_time();
                 read(frame).map(|(format, buffer)| (format, buffer, timestamp, arrival))
             });
+        self.renew_tally(frame.is_some());
         let Some(Some((format, mut buffer, timestamp, arrival))) = frame else {
             return Ok(());
         };
@@ -144,11 +149,12 @@ impl Stream {
         };
 
         let timestamp = timestamp.saturating_mul(TICK_NS as i64);
-        let (time, flow) = session
-            .timeline
-            .lock()
-            .unwrap()
-            .map(timestamp, arrival.nseconds() as i64);
+        let (time, flow) =
+            session
+                .timeline
+                .lock()
+                .unwrap()
+                .map(self.media, timestamp, arrival.nseconds() as i64);
         {
             let buffer = buffer.make_mut();
             buffer.set_pts(gst::ClockTime::from_nseconds(time.max(0) as u64));
@@ -160,6 +166,15 @@ impl Stream {
         let pad = self.pad(&element)?;
         self.announce(&pad, format);
         self.push(&element, &pad, buffer)
+    }
+
+    /// libomt tells a new connection the tally only with a picture in it; a
+    /// receiver of sound alone has to repeat it.
+    fn renew_tally(&mut self, received: bool) {
+        if received && self.waiting && self.media == Media::Audio {
+            self.session.receiver.send_tally();
+        }
+        self.waiting = !received;
     }
 
     /// The pad, made with the first frame.

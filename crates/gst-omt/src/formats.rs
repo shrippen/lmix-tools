@@ -1,6 +1,8 @@
 //! OMT's formats and GStreamer's.
 
-use crate::omt::{Alpha, Audio, Matrix, Picture, Pixels, Scan, MAX_CHANNELS, MIN_SIDE};
+use crate::omt::{
+    Alpha, Audio, Matrix, Picture, Pixels, Scan, MAX_CHANNELS, MAX_HEIGHT, MAX_WIDTH, MIN_SIDE,
+};
 use gstreamer as gst;
 use gstreamer_audio as gst_audio;
 use gstreamer_video as gst_video;
@@ -11,7 +13,7 @@ const MAX_FPS: i32 = 240;
 
 /// The closest pixel aspect ratios in use; a float ratio turned into a
 /// fraction directly gives numbers like 1000003/1000000.
-const PIXEL_ASPECTS: [(i32, i32); 10] = [
+const PIXEL_ASPECTS: [(i32, i32); 12] = [
     (1, 1),
     (4, 3),
     (3, 4),
@@ -22,24 +24,24 @@ const PIXEL_ASPECTS: [(i32, i32); 10] = [
     (40, 33),
     (16, 15),
     (64, 45),
+    (8, 9),
+    (32, 27),
 ];
 /// Two aspect ratios closer than this are the same.
 const ASPECT_TOLERANCE: f64 = 0.01;
-
-fn video_caps(formats: &[gst_video::VideoFormat], min_side: i32) -> gst::Caps {
-    gst_video::VideoCapsBuilder::new()
-        .format_list(formats.iter().copied())
-        .width_range(min_side..=MAX_SIDE)
-        .height_range(min_side..=MAX_SIDE)
-        .framerate_range(gst::Fraction::new(1, 1)..=gst::Fraction::new(MAX_FPS, 1))
-        .build()
-}
 
 /// What `omtsink` takes. libomt reads more, all of it planar; videoconvert
 /// does that better in front of the sink.
 pub static SEND_VIDEO: LazyLock<gst::Caps> = LazyLock::new(|| {
     use gst_video::VideoFormat::{Bgra, Bgrx, Uyvy, Yuy2};
-    video_caps(&[Uyvy, Yuy2, Bgra, Bgrx], MIN_SIDE)
+    const EVEN: i32 = 2;
+
+    gst_video::VideoCapsBuilder::new()
+        .format_list([Uyvy, Yuy2, Bgra, Bgrx])
+        .field("width", gst::IntRange::with_step(MIN_SIDE, MAX_WIDTH, EVEN))
+        .height_range(MIN_SIDE..=MAX_HEIGHT)
+        .framerate_range(gst::Fraction::new(1, 1)..=gst::Fraction::new(MAX_FPS, 1))
+        .build()
 });
 
 /// What `omtsrc` gives: UYVY, or BGRA when the picture has alpha.
@@ -215,7 +217,29 @@ mod tests {
         there_and_back(
             "video/x-raw,format=UYVY,width=720,height=576,framerate=25/1,pixel-aspect-ratio=16/11",
         );
+        for par in ["8/9", "32/27"] {
+            there_and_back(&format!(
+                "video/x-raw,format=UYVY,width=720,height=480,framerate=30000/1001,pixel-aspect-ratio={par}"
+            ));
+        }
         there_and_back("video/x-raw,format=BGRA,width=1280,height=720,framerate=60/1");
+    }
+
+    /// libomt drops any other picture without a word.
+    #[test]
+    fn only_pictures_the_codec_takes_are_accepted() {
+        gst::init().unwrap();
+        let taken = |width: i32, height: i32| {
+            let caps = gst::Caps::builder("video/x-raw")
+                .field("format", "BGRA")
+                .field("width", width)
+                .field("height", height)
+                .field("framerate", gst::Fraction::new(25, 1))
+                .build();
+            SEND_VIDEO.can_intersect(&caps)
+        };
+        assert!(taken(640, 360) && taken(640, 361) && taken(7680, 4320));
+        assert!(!taken(641, 360) && !taken(7682, 4320) && !taken(3840, 4322));
     }
 
     #[test]

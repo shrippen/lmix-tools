@@ -11,6 +11,8 @@ use std::time::Duration;
 
 /// libomt tells nobody about changes; it is asked this often.
 const POLL: Duration = Duration::from_millis(500);
+/// How often it is looked for while something is missing.
+const RETRY: Duration = Duration::from_secs(3);
 
 static CAT: LazyLock<gst::DebugCategory> = LazyLock::new(|| {
     gst::DebugCategory::new(
@@ -81,10 +83,11 @@ impl DeviceProviderImpl for Provider {
                     let Some(provider) = provider.upgrade() else {
                         return;
                     };
+                    let pause = if omt::load().is_ok() { POLL } else { RETRY };
                     update(&provider, &mut known);
                     drop(provider);
 
-                    if stopped.recv_timeout(POLL) != Err(RecvTimeoutError::Timeout) {
+                    if stopped.recv_timeout(pause) != Err(RecvTimeoutError::Timeout) {
                         return;
                     }
                 }

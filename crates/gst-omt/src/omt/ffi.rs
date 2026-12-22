@@ -2,7 +2,7 @@
 //! Contributors). Loaded at runtime: without it the plugin still loads and
 //! its elements say what is missing.
 
-use super::avahi;
+use super::{announce, avahi};
 use gstreamer as gst;
 use libloading::os::unix::{Library as Dl, Symbol, RTLD_GLOBAL, RTLD_NOW};
 use std::ffi::{c_char, c_int, c_longlong, c_void, CStr};
@@ -185,26 +185,34 @@ unsafe extern "C" fn log_line(line: *const c_char) {
     }
     // SAFETY: libomt passes a C string that lives through the call.
     let line = unsafe { CStr::from_ptr(line) };
-    gst::info!(LOG, "{}", line.to_string_lossy());
+    let line = line.to_string_lossy();
+    gst::info!(LOG, "{line}");
+    announce::hear(&line);
 }
 
-/// The library, loaded with the first call and kept: .NET's runtime in it
-/// cannot be unloaded. After an error the next call tries again, so a tool
-/// that waits goes on once Avahi runs.
+/// The library, once Avahi runs too. After an error the next call tries
+/// again, so a tool that waits goes on then.
 pub fn library() -> Result<&'static Library, Missing> {
-    static LIBRARY: OnceLock<Library> = OnceLock::new();
-    static OPENING: Mutex<()> = Mutex::new(());
+    static READY: OnceLock<&'static Library> = OnceLock::new();
 
-    if let Some(library) = LIBRARY.get() {
+    if let Some(library) = READY.get() {
         return Ok(library);
     }
+    let library = loaded().map_err(|error| Missing::Library(reason(&error)))?;
+    avahi::check().map_err(Missing::Avahi)?;
+    Ok(READY.get_or_init(|| library))
+}
+
+/// Loaded once and kept: .NET's runtime in it cannot be unloaded.
+fn loaded() -> Result<&'static Library, libloading::Error> {
+    static LIBRARY: OnceLock<Library> = OnceLock::new();
+    static OPENING: Mutex<()> = Mutex::new(());
 
     let _opening = OPENING.lock().unwrap();
     if let Some(library) = LIBRARY.get() {
         return Ok(library);
     }
-    let library = open().map_err(|error| Missing::Library(reason(&error)))?;
-    avahi::check().map_err(Missing::Avahi)?;
+    let library = open()?;
     Ok(LIBRARY.get_or_init(|| library))
 }
 

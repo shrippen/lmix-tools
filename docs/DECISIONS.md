@@ -45,5 +45,11 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
 - Es braucht IPv6-Sockets, auch für IPv4.
 - Es schreibt von sich aus je Prozess eine Logdatei nach `~/.OMT/logs`; das
   Plugin leitet das Log nach GStreamer (`GST_DEBUG=omt:4`).
+- Scheitert die Anmeldung einer Quelle im Netz, steht das nur in seinem
+  Log. `omtsink` liest dort mit und meldet einen Fehler, ebenso bei einem
+  zu langen Namen und einem, den der Prozess schon sendet.
+- Startet Avahi neu, meldet es seine Quellen nicht wieder an und findet
+  keine neuen; bestehende Verbindungen laufen weiter. Dagegen hilft nur ein
+  Neustart des Programms (Grenze, dem Projekt noch zu melden).
 - Quellen lassen sich nicht nach Halbbildern fragen; Interlaced gilt als
   „oberes Halbbild zuerst“.

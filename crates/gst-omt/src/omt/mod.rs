@@ -11,6 +11,7 @@
 //!  ffi.rs ──dlopen──► libomt.so ──► libvmx.so
 //! ```
 
+mod announce;
 mod avahi;
 mod ffi;
 mod receiver;
@@ -30,8 +31,11 @@ pub const TICK_NS: u64 = 100;
 /// What libomt accepts in one audio frame.
 pub const MAX_CHANNELS: u32 = 32;
 
-/// The smallest picture libomt encodes, in each direction.
+/// The pictures libomt encodes; the width is even. For any other it sends
+/// nothing and says nothing.
 pub const MIN_SIDE: i32 = 16;
+pub const MAX_WIDTH: i32 = 7680;
+pub const MAX_HEIGHT: i32 = 4320;
 
 /// Pixels in memory, as the elements use them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

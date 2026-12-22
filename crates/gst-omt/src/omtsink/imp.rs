@@ -211,13 +211,10 @@ impl OmtSink {
         omt::load().map_err(|missing| gst::error_msg!(gst::LibraryError::Init, ("{missing}")))?;
 
         let settings = self.settings.lock().unwrap();
-        let sender = Sender::new(&settings.name, settings.quality as i32).ok_or_else(|| {
+        let sender = Sender::new(&settings.name, settings.quality as i32).map_err(|refusal| {
             gst::error_msg!(
                 gst::ResourceError::OpenWrite,
-                (
-                    "OMT does not send as \"{}\": no free port, or a kernel without IPv6",
-                    settings.name
-                )
+                ("OMT does not send as \"{}\": {refusal}", settings.name)
             )
         })?;
 
