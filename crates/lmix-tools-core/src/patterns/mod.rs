@@ -33,6 +33,7 @@ const LABEL_PART: usize = 20;
 /// Where the label stands, from the top: over the bars, not over the
 /// brightness stripes below them, and inside the circle.
 const LABEL_TOP: f64 = 0.65;
+/// From here on the colours are those of HD (BT.709).
 const HD_HEIGHT: usize = 720;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

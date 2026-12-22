@@ -1,6 +1,8 @@
+use crate::stop::Stop;
 use lmix_netsource::Protocol;
 use lmix_tools_core::patterns::{self, Label, Pattern, Settings, Tone};
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
@@ -22,40 +24,49 @@ pub struct Args {
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
 struct Options {
     /// Name of the source, without the machine [default: Test Patterns]
+    #[serde(deserialize_with = "given")]
     #[arg(long)]
     name: Option<String>,
 
     /// Picture size [default: 1920x1080]
+    #[serde(deserialize_with = "given")]
     #[arg(long, value_name = "WIDTHxHEIGHT")]
     size: Option<String>,
 
     /// Frames per second, e.g. 50, 59.94 or 60000/1001 [default: 50]
+    #[serde(deserialize_with = "given")]
     #[arg(long)]
     fps: Option<String>,
 
     /// Protocol to send with [default: every one that works here]
+    #[serde(deserialize_with = "given")]
     #[arg(long, value_enum)]
     protocol: Option<Send>,
 
     /// Picture: bars75, bars100, gray, grid, circle, sharpness, motion,
-    /// black or a colour as #rrggbb [default: bars75]
+    /// black or a colour as "#rrggbb", in quotes [default: bars75]
+    #[serde(deserialize_with = "given")]
     #[arg(long)]
     pattern: Option<String>,
 
     /// Name, clock and frame counter in the picture [default: shown]
+    #[serde(deserialize_with = "given")]
     #[arg(long, value_enum)]
     label: Option<Show>,
 
     /// Tone of 1 kHz: on all channels, or pips that count the channel
     /// [default: steady]
+    #[serde(deserialize_with = "given")]
     #[arg(long, value_enum)]
     tone: Option<Sound>,
 
     /// Level of the tone in dBFS [default: -18]
+    #[serde(deserialize_with = "given")]
     #[arg(long, allow_negative_numbers = true)]
     level: Option<f64>,
 
     /// Channels of the tone [default: 2]
+    #[serde(deserialize_with = "given")]
     #[arg(long)]
     channels: Option<usize>,
 }
@@ -82,13 +93,29 @@ enum Sound {
     Pips,
 }
 
+/// A key without a value is a mistake, not the default: a colour without
+/// quotes is a comment in YAML.
+fn given<'a, D, T>(from: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'a>,
+    T: Deserialize<'a>,
+{
+    let value = Option::deserialize(from)?;
+    if value.is_none() {
+        let text = "a setting is empty; a value with # needs quotes, e.g. \"#ff8000\"";
+        return Err(D::Error::custom(text));
+    }
+    Ok(value)
+}
+
 pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
     let settings = settings(args)?;
 
+    let stop = Stop::on_signals()?;
     lmix_tools_core::start_engine()?;
     let tool = patterns::start(&settings)?;
     println!("Sending \"{}\"", settings.name);
-    crate::stop::run(&tool)
+    stop.wait(&tool)
 }
 
 fn settings(args: &Args) -> Result<Settings, Box<dyn Error>> {
@@ -165,18 +192,18 @@ fn parse_size(text: &str) -> Option<(usize, usize)> {
     Some((width.parse().ok()?, height.parse().ok()?))
 }
 
-/// `50`, `60000/1001`, or the usual short form of the latter: `59.94`.
+/// `50`, `50.0`, `60000/1001`, or the usual short form of the latter: `59.94`.
 fn parse_fps(text: &str) -> Option<(i32, i32)> {
     if let Some((n, d)) = text.split_once('/') {
         return Some((n.parse().ok()?, d.parse().ok()?));
-    }
-    if let Ok(whole) = text.parse() {
-        return Some((whole, 1));
     }
 
     const NTSC: i32 = 1001;
     let rate: f64 = text.parse().ok()?;
     let whole = rate.ceil();
+    if whole == rate {
+        return Some((whole as i32, 1));
+    }
     let exact = whole * 1000.0 / f64::from(NTSC);
     ((exact - rate).abs() < 0.01).then_some((whole as i32 * 1000, NTSC))
 }
@@ -209,6 +236,7 @@ mod tests {
     #[test]
     fn frame_rates_are_read_the_usual_ways() {
         assert_eq!(parse_fps("50"), Some((50, 1)));
+        assert_eq!(parse_fps("50.0"), Some((50, 1)));
         assert_eq!(parse_fps("59.94"), Some((60_000, 1001)));
         assert_eq!(parse_fps("29.97"), Some((30_000, 1001)));
         assert_eq!(parse_fps("23.976"), Some((24_000, 1001)));
@@ -243,6 +271,18 @@ mod tests {
         assert_eq!(settings.level_dbfs, -20.0);
         assert_eq!(settings.fps, (25, 1));
         assert_eq!(settings.protocols, [Protocol::Omt]);
+    }
+
+    #[test]
+    fn a_colour_without_quotes_is_no_silent_default() {
+        // YAML takes the colour for a comment.
+        let read = serde_yaml_ng::from_str::<Options>;
+        let error = read("pattern: #ff8000").err().expect("an empty value");
+        assert!(error.to_string().contains("quotes"), "{error}");
+        assert!(read("level:").is_err() && read("tone:").is_err());
+
+        let options = read("pattern: \"#ff8000\"").unwrap();
+        assert_eq!(options.pattern.as_deref(), Some("#ff8000"));
     }
 
     #[test]
