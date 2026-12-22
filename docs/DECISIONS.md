@@ -57,3 +57,15 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
   Neustart des Programms (Grenze, dem Projekt noch zu melden).
 - Quellen lassen sich nicht nach Halbbildern fragen; Interlaced gilt als
   „oberes Halbbild zuerst“.
+
+## 2026-12-22: Tongeräte über PulseAudio-Elemente
+
+- Geräte öffnen `pulsesrc` und `pulsesink`, also die PulseAudio-Seite von PipeWire, nicht
+  `pipewiresrc` und `pipewiresink`. Letztere verloren in den Tests Ton: die Senke unter Last (1.0
+  und 1.6), die Quelle (1.6) in manchen Läufen jeden dritten Block, bis sie neu startete.
+- Preis: höchstens 18 Kanäle je Eingang, mehr nimmt die PulseAudio-Seite mit GStreamers Plätzen
+  nicht an.
+- Kanäle werden nicht gemischt (`stream.dont-remix`): Kanal 1 eines Interfaces bleibt Kanal 1.
+- Verschwindet das Gerät, endet die Ton-Brücke mit einem Fehler, auch wenn sie das vom System
+  bevorzugte genommen hat; PipeWire setzte sonst ein anderes Mikrofon ein. Der Monitor zieht um,
+  denn das Bild soll weiterlaufen, ebenso `audio play` ohne `--output`.

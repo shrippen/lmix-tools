@@ -2,21 +2,20 @@
 //! the network.
 //!
 //! ```text
-//!  send:  input ─ queue ─ convert ─ gain ─ output (NDI, OMT)
+//!  send:  input ─ channels ─ queue ─ convert ─ gain ─ output (NDI, OMT)
 //!  play:  NDI or OMT source ─ queue ─ convert ─ gain ─ output device
 //! ```
 
+use crate::devices::{self, OnLoss};
 use crate::input::{self, Media, Stream};
 use crate::speaker::{self, Buffer, MAX_GAIN_DB};
-use crate::{attach, devices, link, make, output, Error, Tool};
+use crate::{attach, link, make, output, Error, Tool};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use lmix_netsource::{Protocol, Source};
 
 /// What both protocols are used with everywhere.
 const RATE: i32 = 48_000;
-/// What OMT carries in one source.
-const MAX_CHANNELS: i32 = 32;
 
 #[derive(Debug, Clone)]
 pub struct Send {
@@ -25,7 +24,7 @@ pub struct Send {
     /// An input, or an output for what is played there; `None`: the input
     /// the system prefers.
     pub input: Option<String>,
-    /// `None`: as many as the input has.
+    /// The first so many; `None`: all the input has.
     pub channels: Option<i32>,
     pub gain_db: f64,
     /// Empty: every protocol that works here.
@@ -49,12 +48,11 @@ pub fn send(settings: &Send) -> Result<Tool, Error> {
         [] => output::available()?,
         some => some.to_vec(),
     };
-    let source = match &settings.input {
-        Some(name) => devices::input(name)?,
-        None => make("autoaudiosrc")?,
-    };
+    let input = devices::input(settings.input.as_deref(), settings.channels)?;
+    let channels = make("capsfilter")?;
+    channels.set_property("caps", input.caps);
     let format = make("capsfilter")?;
-    format.set_property("caps", caps(settings.channels)?);
+    format.set_property("caps", format_caps());
     let gain = gain(settings.gain_db)?;
 
     let pipeline = gst::Pipeline::new();
@@ -63,32 +61,32 @@ pub fn send(settings: &Send) -> Result<Tool, Error> {
     let resample = make("audioresample")?;
     link(
         &pipeline,
-        &[&source, &queue, &convert, &resample, &format, &gain],
+        &[
+            &input.element,
+            &channels,
+            &queue,
+            &convert,
+            &resample,
+            &format,
+            &gain,
+        ],
     )?;
     output::add_sound(&pipeline, &protocols, &settings.name, &gain)?;
     Tool::start(pipeline)
 }
 
-fn caps(channels: Option<i32>) -> Result<gst::Caps, Error> {
-    let caps = gst::Caps::builder("audio/x-raw")
+fn format_caps() -> gst::Caps {
+    gst::Caps::builder("audio/x-raw")
         .field("format", "F32LE")
-        .field("rate", RATE);
-    let caps = match channels {
-        None => caps,
-        Some(channels @ 1..=MAX_CHANNELS) => caps.field("channels", channels),
-        Some(channels) => {
-            let text = format!("{channels} channels: 1 to {MAX_CHANNELS}");
-            return Err(Error::Setting(text));
-        }
-    };
-    Ok(caps.build())
+        .field("rate", RATE)
+        .build()
 }
 
 /// Plays the first two channels of a source. It waits for the source and goes on when it
 /// comes back.
 pub fn play(settings: &Play) -> Result<Tool, Error> {
     let sink = match &settings.output {
-        Some(name) => devices::output(name)?,
+        Some(name) => devices::output(name, OnLoss::End)?,
         None => make("autoaudiosink")?,
     };
     let gain = gain(settings.gain_db)?;

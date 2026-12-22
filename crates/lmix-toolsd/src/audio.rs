@@ -31,7 +31,7 @@ struct SendArgs {
     #[arg(long, default_value = "Audio Bridge")]
     name: String,
 
-    /// Channels, 1 to 32 [default: as the input]
+    /// Its first channels, 1 to 18 [default: all it has]
     #[arg(long)]
     channels: Option<i32>,
 

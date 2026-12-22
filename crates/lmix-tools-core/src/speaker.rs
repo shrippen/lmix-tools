@@ -1,6 +1,7 @@
 //! Where the monitor's sound comes out.
 
-use crate::{devices, make, Error};
+use crate::devices::{self, OnLoss};
+use crate::{make, Error};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -27,7 +28,7 @@ impl Buffer {
 /// The sink of an output; `None` for the one the system prefers. That one
 /// also takes over for an output that is gone, as the picture goes on.
 pub fn sink(output: Option<&str>) -> Result<gst::Element, Error> {
-    match output.map(devices::output) {
+    match output.map(|name| devices::output(name, OnLoss::Move)) {
         Some(Ok(sink)) => Ok(sink),
         Some(Err(_)) | None => make("autoaudiosink"),
     }
