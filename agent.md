@@ -23,7 +23,7 @@ the owner's machine has the rules through the global `CLAUDE.md` already and rea
 
 - CI runs on the GitHub mirror (`.github/workflows/ci.yml`) on every push and reports back
   to Gitea as the commit status `github / test`. The merge waits for that status on the
-  PR's latest commit. It runs `scripts/check.sh core`, `omt` and `ui`; run the same by
-  hand before a push.
+  PR's latest commit. It runs `scripts/check.sh core`, `omt`, `sound`, `ui` and
+  `window`; run the same by hand before a push.
 - The owner also confirms: a PR that changes `packaging/`.
 - Everything else: `RULES.md` (Repository) and the skill `pr-review`.
