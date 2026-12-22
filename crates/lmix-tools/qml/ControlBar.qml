@@ -8,8 +8,10 @@ Item {
     required property var options
     required property var now
     property bool shown: true
-    /** A panel is open or the keyboard is in the bar. */
-    readonly property bool busy: sources.opened || looks.opened || sound.opened || buttons.activeFocus
+    readonly property bool panelOpen: sources.opened || looks.opened || sound.opened
+    /** A panel is open or the keyboard is in the bar; a click leaves the focus there too. */
+    readonly property bool busy: panelOpen || sourceButton.visualFocus || viewButton.visualFocus
+                                 || soundButton.visualFocus || fullscreenButton.visualFocus
 
     signal change(var edit)
     signal toggleFullscreen()
@@ -45,6 +47,7 @@ Item {
             }
         }
         KanteOverlayButton {
+            id: fullscreenButton
             objectName: "fullscreenButton"
             text: bar.options.view.fullscreen === "off" ? qsTr("Full screen") : qsTr("Leave full screen")
             onClicked: bar.toggleFullscreen()

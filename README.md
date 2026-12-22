@@ -36,7 +36,7 @@ libraries in sight, which plain `sudo` loses:
 The monitor shows a source with sound, levels, tally and guides. Keys: F full
 screen, M mute, I values, Esc back. Options are kept per `--name`:
 
-    lmix-tools --source "STUDIO (Camera 1)" --protocol omt --fullscreen
+    lmix-tools --source "STUDIO (Camera 1)" --protocol omt --fullscreen one
     lmix-tools --name second --address 10.0.0.5:6400 --protocol omt
 
 It needs Qt 6 and GStreamer's `qml6glsink` (gst-plugin-qml6).

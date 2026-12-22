@@ -100,28 +100,32 @@ Window {
         core: core
         options: window.options
         now: window.now
-        focus: true
+    }
 
-        Keys.onPressed: event => {
-            switch (event.key) {
-            case Qt.Key_F:
-            case Qt.Key_F11:
-                window.toggleFullscreen()
-                break
-            case Qt.Key_Escape:
-                window.change(o => o.view.fullscreen = "off")
-                break
-            case Qt.Key_M:
-                window.change(o => o.muted = !o.muted)
-                break
-            case Qt.Key_I:
-                window.change(o => o.view.values = !o.view.values)
-                break
-            default:
-                return
-            }
-            event.accepted = true
-        }
+    // Not `Keys`: they would end at the first button clicked. For every
+    // screen's window.
+    component Key: Shortcut {
+        context: Qt.ApplicationShortcut
+        autoRepeat: false
+    }
+
+    Key {
+        sequences: ["F", "F11"]
+        onActivated: window.toggleFullscreen()
+    }
+    Key {
+        sequence: "Esc"
+        // An open panel closes first.
+        enabled: !controls.panelOpen
+        onActivated: window.change(o => o.view.fullscreen = "off")
+    }
+    Key {
+        sequence: "M"
+        onActivated: window.change(o => o.muted = !o.muted)
+    }
+    Key {
+        sequence: "I"
+        onActivated: window.change(o => o.view.values = !o.view.values)
     }
 
     // Over the picture: the video item takes the pointer for itself.
@@ -195,8 +199,6 @@ Window {
                 core: core
                 options: window.options
                 now: window.now
-                focus: true
-                Keys.onEscapePressed: window.change(o => o.view.fullscreen = "off")
             }
         }
     }

@@ -97,6 +97,10 @@
         <translation>Stumm</translation>
     </message>
     <message>
+        <source>Channels 1 and 2 are heard.</source>
+        <translation>Zu hören sind Kanal 1 und 2.</translation>
+    </message>
+    <message>
         <source>Output</source>
         <translation>Ausgang</translation>
     </message>

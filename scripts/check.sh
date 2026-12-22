@@ -49,8 +49,9 @@ window() {
     with_omt
     cargo build --locked -p lmix-tools
     export LMIX_TOOLS_PROGRAM=$GST_PLUGIN_PATH/lmix-tools LIBGL_ALWAYS_SOFTWARE=1
-    # Full screen is the window manager's work.
-    xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+    # Full screen is the window manager's work. Xvfb 26 calls every screen
+    # 1280x1024.
+    xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
         openbox &
         cargo test --locked -p lmix-tools window_tests -- --ignored
         result=$?

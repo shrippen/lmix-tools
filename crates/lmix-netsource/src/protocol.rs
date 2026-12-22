@@ -68,11 +68,17 @@ fn check_omt() -> Result<(), Missing> {
     let element = gst::ElementFactory::make("omtsrc")
         .build()
         .map_err(|_| Missing::Plugin(Protocol::Omt))?;
+    try_out(&element)
+}
+
+fn try_out(element: &gst::Element) -> Result<(), Missing> {
     let bus = gst::Bus::new();
     element.set_bus(Some(&bus));
 
     let ready = element.set_state(gst::State::Ready);
     let _ = element.set_state(gst::State::Null);
+    // Its messages on the bus keep the element, and the element the bus.
+    element.set_bus(None);
     if ready.is_ok() {
         return Ok(());
     }
@@ -125,5 +131,21 @@ impl fmt::Display for Missing {
             ),
             Self::Omt(reason) => f.write_str(reason),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_tried_out_goes() {
+        gst::init().unwrap();
+        let element = gst::ElementFactory::make("fakesrc").build().unwrap();
+        let weak = element.downgrade();
+
+        try_out(&element).unwrap();
+        drop(element);
+        assert!(weak.upgrade().is_none());
     }
 }
