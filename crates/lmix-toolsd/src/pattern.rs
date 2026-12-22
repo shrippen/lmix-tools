@@ -10,8 +10,8 @@ use std::path::PathBuf;
 /// Send a test picture and a test tone until stopped
 #[derive(clap::Args)]
 pub struct Args {
-    /// YAML file with the same options, e.g. "name: Stage"; options given
-    /// here override it
+    /// YAML file with the same options, e.g. "name: Stage"; a value with #
+    /// needs quotes there. Options given here override it
     #[arg(long, value_name = "FILE")]
     settings: Option<PathBuf>,
 
