@@ -196,6 +196,7 @@ pub struct State {
     pub sound: Option<Sound>,
     pub pictures_per_second: f64,
     pub lost: u64,
+    pub outages: u64,
     pub megabits: Option<f64>,
     /// dBFS per channel; `null` for silence.
     pub peaks: Vec<f64>,
@@ -366,6 +367,7 @@ impl Session {
             }),
             pictures_per_second: values.pictures_per_second,
             lost: values.lost,
+            outages: values.outages,
             megabits: monitor.and_then(Monitor::megabits),
             peaks: values.peaks_dbfs,
             tally: match monitor.map_or(Tally::Unknown, Monitor::tally) {

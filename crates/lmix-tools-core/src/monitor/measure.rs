@@ -53,6 +53,9 @@ pub struct Values {
     pub pictures_per_second: f64,
     /// Pictures missing between those that came.
     pub lost: u64,
+    /// Pauses too long to count pictures: trouble, or a new start of the
+    /// source.
+    pub outages: u64,
     /// Peak of each channel since the last reading, in dBFS.
     pub peaks_dbfs: Vec<f64>,
 }
@@ -135,9 +138,10 @@ impl Meter {
 
 impl State {
     fn picture(&mut self, time: Option<gst::ClockTime>, now: Instant) {
-        // After a pause the source may have begun anew.
+        // The source may have begun anew: its times then say nothing.
         if self.last_picture.is_some_and(|last| now - last > SILENCE) {
             self.last_time = None;
+            self.values.outages += 1;
         }
         self.last_picture = Some(now);
         self.values.lost += self.missing_before(time);
@@ -243,14 +247,14 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_of_the_source_loses_no_pictures() {
+    fn a_long_pause_is_one_outage() {
         let mut state = at_50_fps();
         let start = Instant::now();
-        for seconds in [0, 10] {
+        for seconds in [0, 10, 20] {
             let time = gst::ClockTime::from_seconds(seconds);
             state.picture(Some(time), start + time.into());
         }
-        assert_eq!(state.values.lost, 0);
+        assert_eq!((state.values.lost, state.values.outages), (0, 2));
     }
 
     #[test]

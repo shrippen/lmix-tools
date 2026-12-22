@@ -8,7 +8,8 @@
 #                           unless OMT_LIBRARY_PATH names a built one
 #   scripts/check.sh ui     lints and tests of the window (needs Qt 6)
 #   scripts/check.sh window the window with a source, on a screen nobody sees;
-#                           needs what omt and ui need, Xvfb, openbox and xdotool
+#                           needs what omt and ui need, Xvfb, openbox, xdotool
+#                           and xrandr
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -53,7 +54,7 @@ window() {
     # 1280x1024.
     xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
         openbox &
-        cargo test --locked -p lmix-tools window_tests -- --ignored
+        cargo test --locked -p lmix-tools window_tests -- --ignored --test-threads=1
         result=$?
         kill $!
         exit $result'

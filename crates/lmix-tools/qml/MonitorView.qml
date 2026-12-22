@@ -38,6 +38,9 @@ Item {
             parts.push(qsTr("%L1 kHz, %2 ch").arg(now.sound.rate / 1000).arg(now.sound.channels))
         }
         parts.push(qsTr("%L1 lost").arg(now.lost))
+        if (now.outages > 0) {
+            parts.push(qsTr("%L1 outages").arg(now.outages))
+        }
         return parts.join("  ·  ")
     }
 
