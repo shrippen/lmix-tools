@@ -27,6 +27,8 @@ const BUTTON: (usize, usize) = (40, 34);
 
 /// Within the light edge of its panel.
 const PANEL: (usize, usize) = (20, 70);
+/// An empty place of the view panel, over the picture.
+const VIEW_PANEL: (usize, usize) = (400, 300);
 
 struct Program {
     child: Child,
@@ -68,6 +70,18 @@ impl Program {
         );
     }
 
+    /// With its button focused. A window that is just changing its size may
+    /// miss the key.
+    fn open_view(&self) {
+        wait_for("the view panel", || {
+            let open = Shot::take().is_light(VIEW_PANEL.0, VIEW_PANEL.1);
+            if !open {
+                self.act(&["key", "space", "sleep", "0.5"]);
+            }
+            open
+        });
+    }
+
     fn act(&self, actions: &[&str]) {
         let done = Command::new("xdotool")
             .args(["search", "--sync", "--onlyvisible", "--name", " – Monitor"])
@@ -100,7 +114,8 @@ struct Shot(Vec<u8>);
 
 impl Shot {
     fn take() -> Self {
-        let pipeline = "ximagesrc num-buffers=1 use-damage=false ! videoconvert \
+        let pipeline =
+            "ximagesrc num-buffers=1 use-damage=false show-pointer=false ! videoconvert \
              ! video/x-raw,format=RGB ! appsink name=out sync=false";
         let pipeline = gst::parse::launch(pipeline).unwrap();
         let pipeline = pipeline.downcast::<gst::Bin>().unwrap();
@@ -113,6 +128,11 @@ impl Shot {
         let map = sample.buffer().unwrap().map_readable().unwrap();
         assert_eq!(map.len(), SCREEN.0 * SCREEN.1 * 3, "the size of the screen");
         Self(map.to_vec())
+    }
+
+    /// Where a panel is open.
+    fn is_light(&self, x: usize, y: usize) -> bool {
+        self.at(x, y).iter().all(|part| *part > 200)
     }
 
     fn at(&self, x: usize, y: usize) -> [u8; 3] {
@@ -239,6 +259,23 @@ fn the_window_shows_the_source_and_its_helps() {
     program.press("Escape");
     wait_for("the window", || !Shot::take().is(corner.0, corner.1, COLOR));
 
+    // Chosen in the panel, left with Esc, chosen again.
+    program.click_sources(0, WINDOW.1);
+    program.press("Escape");
+    program.press("Tab");
+    let first = ["key", "--repeat", "7", "Tab", "key", "Right"];
+    // The panel keeps its place.
+    let again = ["key", "Right"];
+    for choose in [&first[..], &again] {
+        program.open_view();
+        program.act(choose);
+        wait_for("the choice", || program.kept("fullscreen: one"));
+        program.press("Escape");
+        program.press("Escape");
+        wait_for("its end", || program.kept("fullscreen: off"));
+        wait_for("the window", || !Shot::take().is(corner.0, corner.1, COLOR));
+    }
+
     // The source goes and comes back.
     drop(sending);
     wait_for("the loss", || !Shot::take().is(inside.0, inside.1, COLOR));
@@ -269,8 +306,7 @@ fn every_screen_shows_the_source_until_esc() {
     // The bar is on either screen: the window manager's choice.
     let open = [0, SCREEN.0 / 2].into_iter().find(|start| {
         program.click_sources(*start, SCREEN.1);
-        let [r, g, b] = Shot::take().at(start + PANEL.0, SCREEN.1 - PANEL.1);
-        r.min(g).min(b) > 200
+        Shot::take().is_light(start + PANEL.0, SCREEN.1 - PANEL.1)
     });
 
     // The panel is open on one, the keyboard is on the other.

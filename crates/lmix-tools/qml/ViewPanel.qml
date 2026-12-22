@@ -17,6 +17,22 @@ Panel {
         onToggled: panel.change(o => o.view[key] = checked)
     }
 
+    component Choice: KanteSegmented {
+        required property string key
+        required property var values
+        objectName: key
+
+        function follow() {
+            currentIndex = Qt.binding(() => values.indexOf(panel.options.view[key]))
+        }
+        Component.onCompleted: follow()
+        onActivated: index => {
+            panel.change(o => o.view[key] = values[index])
+            // The choice set the index by itself; full screen changes elsewhere too.
+            follow()
+        }
+    }
+
     title: qsTr("View")
 
     ColumnLayout {
@@ -29,29 +45,26 @@ Panel {
         Help { key: "values"; text: qsTr("Values of the source") }
 
         KanteSectionLabel { text: qsTr("Mask") }
-        KanteSegmented {
-            objectName: "mask"
+        Choice {
+            key: "mask"
+            values: panel.masks
             model: [qsTr("None"), "4:3", "1:1"]
-            currentIndex: panel.masks.indexOf(panel.options.view.mask)
-            onActivated: index => panel.change(o => o.view.mask = panel.masks[index])
         }
 
         KanteSectionLabel { text: qsTr("Full screen") }
-        KanteSegmented {
-            objectName: "fullscreen"
+        Choice {
+            key: "fullscreen"
+            values: panel.fullscreens
             model: [qsTr("Window"), qsTr("One screen"), qsTr("All screens")]
-            currentIndex: panel.fullscreens.indexOf(panel.options.view.fullscreen)
-            onActivated: index => panel.change(o => o.view.fullscreen = panel.fullscreens[index])
         }
         Help { key: "onTop"; text: qsTr("Always on top") }
         Help { key: "frameless"; text: qsTr("Without a frame") }
 
         KanteSectionLabel { text: qsTr("Style") }
-        KanteSegmented {
-            objectName: "style"
+        Choice {
+            key: "style"
+            values: panel.styles
             model: ["Kante", "Kante Light", qsTr("System")]
-            currentIndex: panel.styles.indexOf(panel.options.view.style)
-            onActivated: index => panel.change(o => o.view.style = panel.styles[index])
         }
     }
 }

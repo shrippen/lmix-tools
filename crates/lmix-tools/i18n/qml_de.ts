@@ -58,8 +58,8 @@
         <translation>%L1 verloren</translation>
     </message>
     <message>
-        <source>%L1 outages</source>
-        <translation>%L1 Ausfälle</translation>
+        <source>outages: %L1</source>
+        <translation>Ausfälle: %L1</translation>
     </message>
     <message>
         <source>Program</source>

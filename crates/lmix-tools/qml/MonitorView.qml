@@ -39,7 +39,7 @@ Item {
         }
         parts.push(qsTr("%L1 lost").arg(now.lost))
         if (now.outages > 0) {
-            parts.push(qsTr("%L1 outages").arg(now.outages))
+            parts.push(qsTr("outages: %L1").arg(now.outages))
         }
         return parts.join("  ·  ")
     }
