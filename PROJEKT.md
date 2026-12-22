@@ -42,7 +42,7 @@ Kommuniziere auf Deutsch, Code, Commits und PR-Texte auf Englisch.
 ## Repo-Struktur (Lastenheft §6.3)
 crates/
   gst-omt/          ← GStreamer-Plugin omtsrc/omtsink/Geräteanbieter
-  lmix-netsource/   ← Quellen im Netz finden (NDI + OMT); kommt mit der Quellenliste
+  lmix-netsource/   ← Quellen im Netz finden (NDI + OMT)
   lmix-media-qt/    ← Videofläche, Pegel, Quellenauswahl (cxx-qt + QML); kommt mit dem Monitor
   lmix-tools-core/  ← Werkzeuge ohne Oberfläche (Pipelines, Dienst-API)
   lmix-toolsd/      ← Programm ohne Qt: Dienst, Kommandozeile, Kiosk
