@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# Without Qt: what a machine without a screen builds and tests. The window
+# (lmix-tools) needs Qt 6: `cargo build -p lmix-tools`.
+default-members = [
+    "crates/gst-omt",
+    "crates/lmix-netsource",
+    "crates/lmix-tools-core",
+    "crates/lmix-toolsd",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/shrippen/lmix-tools"
+publish = false
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+gstreamer = { version = "0.25", features = ["v1_24"] }

@@ -1,0 +1,8 @@
+[package]
+name = "lmix-netsource"
+description = "Finds NDI and OMT sources on the network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
