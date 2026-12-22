@@ -39,7 +39,15 @@ if wireplumber --help | grep -q -- --profile; then
 else
     routing=(--config-file policy.conf)
 fi
-wireplumber "${routing[@]}" >"$XDG_RUNTIME_DIR/wireplumber.log" 2>&1 &
+# 0.4 has the system's choice of devices with the monitors only. Nothing of
+# the user's is read or written.
+mkdir -p "$XDG_RUNTIME_DIR/wireplumber/policy.lua.d"
+cat >"$XDG_RUNTIME_DIR/wireplumber/policy.lua.d/80-choice.lua" <<'EOF'
+load_module("metadata")
+load_module("default-nodes", {})
+EOF
+XDG_CONFIG_HOME=$XDG_RUNTIME_DIR XDG_STATE_HOME=$XDG_RUNTIME_DIR \
+    wireplumber "${routing[@]}" >"$XDG_RUNTIME_DIR/wireplumber.log" 2>&1 &
 wait_for eval 'pw-cli ls Client | grep -q "application.name = \"WirePlumber"'
 
 pipewire-pulse >"$XDG_RUNTIME_DIR/pulse.log" 2>&1 &
