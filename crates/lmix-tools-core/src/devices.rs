@@ -80,20 +80,18 @@ fn list(way: Way) -> Vec<gst::Device> {
         .collect()
 }
 
-/// Each once, though PipeWire and its PulseAudio side both list them. The
-/// second of two with one name goes by its `node.name`.
+/// Each once, though PipeWire and its PulseAudio side both list them, and
+/// sorted, as the two list them in their own order. The second of two with
+/// one name goes by its `node.name`.
 pub fn names(way: Way) -> Vec<String> {
-    let mut seen = Vec::new();
-    let mut names = Vec::new();
-    for device in list(way) {
-        let name = device.display_name().to_string();
-        let node = node_name(&device);
-        let this = (name.clone(), node.clone());
-        if seen.contains(&this) {
-            continue;
-        }
-        seen.push(this);
+    let devices = list(way).into_iter();
+    let named = devices.map(|device| (device.display_name().to_string(), node_name(&device)));
+    let mut devices: Vec<_> = named.collect();
+    devices.sort();
+    devices.dedup();
 
+    let mut names = Vec::new();
+    for (name, node) in devices {
         match node {
             Some(node) if names.contains(&name) => names.push(node),
             _ => names.push(name),

@@ -141,7 +141,7 @@ fn a_tone_comes_round_without_a_break() {
 fn devices_are_known_by_both_names() {
     lmix_tools_core::start_engine().unwrap();
 
-    assert_eq!(devices::names(devices::Way::Input), [INPUT, PLAYED]);
+    assert_eq!(devices::names(devices::Way::Input), [PLAYED, INPUT]);
     assert_eq!(devices::names(devices::Way::Output), [OUTPUT]);
     for name in [INPUT, "null-input", PLAYED, OUTPUT, "null-output"] {
         let source = devices::input(Some(name), None).unwrap();
