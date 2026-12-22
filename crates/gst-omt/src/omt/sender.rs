@@ -1,10 +1,30 @@
-use super::announce::{announce, look_out, Claim, Refusal};
+use super::announce::{announce, look_out, Claim, Refusal, Silence};
 use super::ffi::{self, Handle, Library, MediaFrame};
 use super::{Alpha, Matrix, Picture, Scan, Tally};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 /// OMT_MAX_STRING_LENGTH in libomt.h.
 const MAX_STRING: usize = 1024;
+
+const DISCOVERY_SERVER: &CStr = c"DiscoveryServer";
+
+fn silence(library: &Library) -> Silence {
+    let mut server = [0 as c_char; MAX_STRING];
+
+    // SAFETY: libomt writes at most MAX_STRING bytes; `server` starts zeroed.
+    unsafe {
+        (library.settings_get_string)(
+            DISCOVERY_SERVER.as_ptr(),
+            server.as_mut_ptr(),
+            MAX_STRING as c_int,
+        );
+    }
+    if server[0] == 0 {
+        Silence::Taken
+    } else {
+        Silence::Normal
+    }
+}
 
 /// A source on the network, announced until it is dropped. Picture and
 /// sound may come from two threads.
@@ -42,7 +62,7 @@ impl Sender {
         look_out(name, || super::sources().unwrap_or_default())?;
         let name = CString::new(name).map_err(|_| Refusal::NoSender)?;
 
-        announce(|| {
+        announce(silence(library), || {
             // SAFETY: `name` outlives the call.
             let handle = unsafe { (library.send_create)(name.as_ptr(), quality) };
             (!handle.is_null()).then_some(Self {

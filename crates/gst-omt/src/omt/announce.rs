@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 /// Bytes of a service name (DNS-SD, RFC 6763): `MACHINE (Name)`.
 const MAX_FULL_NAME: usize = 63;
 /// The line is written before `omt_send_create` returns, but read by
-/// another thread. With a discovery server none comes.
+/// another thread.
 const PATIENCE: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(50);
 
@@ -101,16 +101,29 @@ impl Drop for Claim {
     }
 }
 
+/// What it means that libomt's log has no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// A discovery server is told, not Avahi, and that is not logged.
+    Normal,
+    /// The search found the name elsewhere, perhaps since `look_out`.
+    Taken,
+}
+
 /// Runs `create`, which announces a source, and says what came of it.
-pub fn announce<T>(create: impl FnOnce() -> Option<T>) -> Result<T, Refusal> {
+pub fn announce<T>(silence: Silence, create: impl FnOnce() -> Option<T>) -> Result<T, Refusal> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap();
 
     let (answer, answered) = channel();
     *WAITING.lock().unwrap() = Some(answer);
     let created = create().ok_or(Refusal::NoSender);
+    let silent = match silence {
+        Silence::Normal => Ok(()),
+        Silence::Taken => Err(Refusal::Taken),
+    };
     let answer = match created {
-        Ok(_) => answered.recv_timeout(PATIENCE).unwrap_or(Ok(())),
+        Ok(_) => answered.recv_timeout(PATIENCE).unwrap_or(silent),
         Err(_) => Ok(()),
     };
     WAITING.lock().unwrap().take();
@@ -158,7 +171,7 @@ mod tests {
     #[test]
     fn avahis_answer_reaches_the_sender() {
         let said = |line: &'static str| {
-            announce(|| {
+            announce(Silence::Taken, || {
                 hear(line);
                 Some(())
             })
@@ -175,6 +188,15 @@ mod tests {
             said("[OMTDiscoveryAvahi],Could not create avahi group"),
             Err(Refusal::Refused)
         );
-        assert_eq!(announce(|| None::<()>), Err(Refusal::NoSender));
+        assert_eq!(
+            announce(Silence::Taken, || None::<()>),
+            Err(Refusal::NoSender)
+        );
+    }
+
+    #[test]
+    fn silence_is_normal_with_a_discovery_server_only() {
+        assert_eq!(announce(Silence::Normal, || Some(())), Ok(()));
+        assert_eq!(announce(Silence::Taken, || Some(())), Err(Refusal::Taken));
     }
 }

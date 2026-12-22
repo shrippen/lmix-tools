@@ -142,6 +142,8 @@ functions! {
     receive_getvideostatistics = b"omt_receive_getvideostatistics": fn(Handle, *mut Statistics);
     receive_getaudiostatistics = b"omt_receive_getaudiostatistics": fn(Handle, *mut Statistics);
 
+    settings_get_string = b"omt_settings_get_string": fn(*const c_char, *mut c_char, c_int) -> c_int;
+
     setloggingfilename = b"omt_setloggingfilename": fn(*const c_char);
     setloggingcallback = b"omt_setloggingcallback": fn(Option<LogLine>);
 }

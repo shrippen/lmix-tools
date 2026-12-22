@@ -8,6 +8,10 @@
 //! A pad appears with its first frame, as only then its format is known. A
 //! source that goes away ends nothing: the element waits and goes on when
 //! it is back.
+//!
+//! A frame waits for the sink for `latency` and 200 ms more, then the oldest
+//! goes. A pipeline that is much slower than that needs a `queue` behind each
+//! pad.
 
 mod imp;
 mod line;

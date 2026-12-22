@@ -7,8 +7,9 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_audio as gst_audio;
 use gstreamer_video as gst_video;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Once;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 /// Finding, connecting and the first frame, on a busy CI machine.
@@ -101,7 +102,7 @@ fn wait_for(what: &str, condition: impl Fn() -> bool) {
     let end = Instant::now() + PATIENCE;
     while !condition() {
         assert!(Instant::now() < end, "waited in vain: {what}");
-        std::thread::sleep(Duration::from_millis(50));
+        sleep(Duration::from_millis(50));
     }
 }
 
@@ -327,18 +328,65 @@ fn other_process() {
     let _ = std::io::stdin().read_line(&mut String::new());
 }
 
+fn start_other(test: &str, name: &str) -> Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", test])
+        .env(OTHER_PROCESS, name)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// No test of its own: a process whose search has just begun, and finds
+/// the name while `omtsink` starts.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn late_process() {
+    let Ok(name) = std::env::var(OTHER_PROCESS) else {
+        return;
+    };
+    init();
+    let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
+    let _ = provider.devices();
+    sleep(Duration::from_millis(9));
+
+    let sink = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
+    assert!(sink.0.set_state(gst::State::Ready).is_err());
+}
+
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_name_found_meanwhile_is_an_error() {
+    const PROCESSES: usize = 12;
+
+    init();
+    let name = format!("Meanwhile-{}", std::process::id());
+    let mut other = start_other("other_process", &name);
+    let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
+    wait_for("the other process's source", || {
+        let devices = provider.devices();
+        devices
+            .iter()
+            .any(|device| device.display_name().contains(&name))
+    });
+
+    let accepted = (0..PROCESSES)
+        .filter(|_| !start_other("late_process", &name).wait().unwrap().success())
+        .count();
+
+    drop(other.stdin.take());
+    other.wait().unwrap();
+    assert_eq!(accepted, 0, "of {PROCESSES}");
+}
+
 /// libomt knows the other source from its search, and then says nothing.
 #[test]
 #[ignore = "needs libomt, see scripts/check.sh"]
 fn a_name_of_another_process_is_an_error() {
     init();
     let name = format!("Elsewhere-{}", std::process::id());
-    let mut other = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "other_process"])
-        .env(OTHER_PROCESS, &name)
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut other = start_other("other_process", &name);
     let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
     wait_for("the other process's source", || {
         let devices = provider.devices();
