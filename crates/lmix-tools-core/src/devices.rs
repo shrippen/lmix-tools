@@ -142,9 +142,8 @@ fn places(device: &gst::Device) -> Vec<String> {
     places
 }
 
-/// How the first `asked` channels are taken, or all. PipeWire connects
-/// channels by place, and by number where the device has none. GStreamer
-/// orders them by place, so what arrives may have to be put in order:
+/// How the first `asked` channels are taken, or all. GStreamer orders them
+/// by place, so what arrives may have to be put in order:
 ///
 /// ```text
 ///  device: FL FR RL RR FC LFE   arrives: FL FR FC LFE RL RR   order: 0 1 4 5 2 3
@@ -154,23 +153,43 @@ fn layout(places: &[String], asked: Option<i32>) -> Result<(gst::Caps, Vec<usize
     let count = asked.map_or(Some(has), |asked| usize::try_from(asked).ok());
     let count = count.filter(|count| (1..=has).contains(count));
     let count = count.ok_or_else(|| Error::Setting(format!("The input has {has} channels")))?;
-
-    let bit = |place: &String| PLACES.iter().find(|(name, _)| name == place);
-    let bits: Option<Vec<u32>> = places.iter().map(|place| Some(bit(place)?.1)).collect();
-    let bits = bits.unwrap_or_else(|| PLACES.iter().map(|place| place.1).take(count).collect());
-    if count > bits.len() {
+    if count > MAX_CHANNELS {
         let text = format!("The input has {has} channels: ask for {MAX_CHANNELS} at most");
         return Err(Error::Setting(text));
     }
 
+    let bits = place_bits(&places[..count])?;
     let before = |bit: &u32| bits.iter().filter(|other| *other < bit).count();
-    let order = bits.iter().take(count).map(before).collect();
+    let order = bits.iter().map(before).collect();
     let mask: u64 = bits.iter().map(|bit| 1 << bit).sum();
     let caps = gst::Caps::builder("audio/x-raw")
-        .field("channels", bits.len() as i32)
+        .field("channels", count as i32)
         .field("channel-mask", gst::Bitmask::new(mask))
         .build();
     Ok((caps, order))
+}
+
+/// The bits to ask for, one per channel. WirePlumber goes through the
+/// device's channels in turn (`score_ports` in its si-standard-link): one
+/// with a place gets that place, one with a number the first that is free.
+/// So a number before a place would take what is another's.
+fn place_bits(places: &[String]) -> Result<Vec<u32>, Error> {
+    let bit = |place: &String| Some(PLACES.iter().find(|(name, _)| name == place)?.1);
+    let mut bits: Vec<u32> = places.iter().map_while(bit).collect();
+    let rest = &places[bits.len()..];
+    let numbered = |place: &String| {
+        place.is_empty() || place == "UNK" || place.starts_with("AUX") || places.len() == 1
+    };
+    if !rest.iter().all(numbered) {
+        let text = "The input mixes channels with and without a place, and PipeWire \
+                    would swap them. Its profile \"Pro Audio\" has numbers only";
+        return Err(Error::Setting(text.to_owned()));
+    }
+
+    let free = PLACES.iter().map(|(_, bit)| *bit);
+    let free: Vec<_> = free.filter(|bit| !bits.contains(bit)).collect();
+    bits.extend(free.into_iter().take(rest.len()));
+    Ok(bits)
 }
 
 /// The source of an input, or of the one the system prefers. An output of

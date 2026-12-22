@@ -267,36 +267,54 @@ fn the_monitor_goes_on_without_its_output() {
     monitor.watch(Duration::from_secs(3)).unwrap();
 }
 
-/// PipeWire's names of the places, in GStreamer's order.
-const PLACES: [&str; 6] = ["FL", "FR", "FC", "LFE", "RL", "RR"];
-
 /// Channel 1 the quietest, each its own level.
 fn level(channel: usize) -> f32 {
     0.05 * (channel + 1) as f32
 }
 
-/// Plays into an output its level on each channel.
-fn play_levels(node: &str, places: &str) -> gst::Element {
-    let mut channels: Vec<_> = places.split(' ').enumerate().collect();
-    let bit = |(channel, place): &(usize, &str)| {
-        let known = PLACES.iter().position(|known| known == place);
-        known.unwrap_or(*channel)
-    };
-    channels.sort_by_key(bit);
-    let mask: u64 = channels.iter().map(|channel| 1 << bit(channel)).sum();
+/// Plays into an output its level on each channel, wired by hand so that
+/// nobody's idea of places comes between.
+struct Levels {
+    playing: gst::Element,
+    _wires: Device,
+}
+
+impl Levels {
+    fn play(node: &str, places: &str) -> Self {
+        let places: Vec<_> = places.split(' ').collect();
+        let numbers: Vec<_> = (0..places.len()).map(|n| format!("AUX{n}")).collect();
+        let wires = Device::new("null-wires", "Wires", LOUDSPEAKER, &numbers.join(" "));
+        let playing = levels(places.len());
+        playing.set_state(gst::State::Playing).unwrap();
+        for (number, place) in numbers.iter().zip(places) {
+            let from = format!("null-wires:monitor_{number}");
+            run("pw-link", &[&from, &format!("{node}:playback_{place}")]);
+        }
+        Self {
+            playing,
+            _wires: wires,
+        }
+    }
+}
+
+impl Drop for Levels {
+    fn drop(&mut self) {
+        let _ = self.playing.set_state(gst::State::Null);
+    }
+}
+
+fn levels(channels: usize) -> gst::Element {
+    let mask = (1u64 << channels) - 1;
     let playing = gst::parse::launch(&format!(
         "appsrc name=in is-live=true format=time do-timestamp=true \
-         caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate={RATE},channels={},\
-         channel-mask=(bitmask){mask:#x}\" \
-         ! pulsesink device={node} stream-properties=p,stream.dont-remix=(string)true",
-        channels.len()
+         caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate={RATE},\
+         channels={channels},channel-mask=(bitmask){mask:#x}\" \
+         ! pulsesink device=null-wires stream-properties=p,stream.dont-remix=(string)true"
     ))
     .unwrap();
     let source = playing.downcast_ref::<gst::Bin>().unwrap().by_name("in");
     let source = source.unwrap().downcast::<gst_app::AppSrc>().unwrap();
-    let frame = channels
-        .iter()
-        .flat_map(|(channel, _)| level(*channel).to_le_bytes());
+    let frame = (0..channels).flat_map(|channel| level(channel).to_le_bytes());
     let frame: Vec<u8> = frame.collect();
     let block = frame.repeat(RATE / 10);
     source.set_callbacks(
@@ -306,7 +324,6 @@ fn play_levels(node: &str, places: &str) -> gst::Element {
             })
             .build(),
     );
-    playing.set_state(gst::State::Playing).unwrap();
     playing
 }
 
@@ -321,10 +338,12 @@ fn every_channel_of_an_input_is_sent() {
         ("FL FR RL RR", Some(3)),
         ("RL RR", None),
         ("FL FR AUX0 AUX1", None),
+        ("RL RR AUX0 AUX1 AUX2", None),
+        ("AUX0 AUX1 FL FR", Some(2)),
         ("MONO", None),
     ] {
         let _interface = Device::new("null-many", "Many", LOUDSPEAKER, places);
-        let playing = play_levels("null-many", places);
+        let _levels = Levels::play("null-many", places);
         let name = unique("Channels");
         let _send = bridge::send(&sending(&name, Some("Many"), asked)).unwrap();
         let channels = record_channels(&source(&name), RATE);
@@ -335,7 +354,18 @@ fn every_channel_of_an_input_is_sent() {
         let right = |(channel, peak): (usize, &f32)| (peak - level(channel)).abs() < 0.001;
         assert_eq!(peaks.len(), count, "{places}");
         assert!(peaks.iter().enumerate().all(right), "{places}: {peaks:?}");
-        playing.set_state(gst::State::Null).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
+fn an_input_whose_channels_would_swap_is_refused() {
+    lmix_tools_core::start_engine().unwrap();
+
+    for places in ["AUX0 AUX1 FL FR", "MONO AUX0 AUX1", "FL FR AUX0 LFE"] {
+        let _interface = Device::new("null-mixed", "Mixed", LOUDSPEAKER, places);
+        let input = devices::input(Some("Mixed"), None);
+        assert!(input.is_err(), "{places}");
     }
 }
 
