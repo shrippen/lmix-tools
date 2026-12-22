@@ -24,7 +24,7 @@ every NDI and OMT program):
 
 A test picture and tone, on the command line or as a service
 (`packaging/systemd/lmix-tools-pattern@.service`), whose YAML file takes the
-same options (a colour in quotes: `pattern: "#ff8000"`):
+same options (whatever has a `#` in quotes: `pattern: "#ff8000"`):
 
     lmix-toolsd pattern --name Stage --pattern motion --size 1280x720 --fps 59.94
     lmix-toolsd pattern --help
