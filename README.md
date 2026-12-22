@@ -22,6 +22,12 @@ every NDI and OMT program):
     lmix-toolsd sources
     lmix-toolsd discovery --ndi 10.0.0.1,10.0.0.2 --omt 10.0.0.3:6399
 
+Is this machine ready? Checks runtime, libraries, network, ports and firewall,
+says how to fix each problem and changes nothing. Exit code 1 if OMT cannot be
+used:
+
+    lmix-toolsd doctor
+
 A test picture and tone, on the command line or as a service
 (`packaging/systemd/lmix-tools-pattern@.service`), whose YAML file takes the
 same options (whatever has a `#` in quotes: `pattern: "#ff8000"`):
