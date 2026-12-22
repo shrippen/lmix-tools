@@ -5,6 +5,7 @@ members = ["crates/*"]
 # (lmix-tools) needs Qt 6: `cargo build -p lmix-tools`.
 default-members = [
     "crates/gst-omt",
+    "crates/lmix-netsource",
     "crates/lmix-tools-core",
     "crates/lmix-toolsd",
 ]

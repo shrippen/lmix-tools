@@ -9,4 +9,5 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+lmix-netsource = { path = "../lmix-netsource" }
 lmix-tools-core = { path = "../lmix-tools-core" }

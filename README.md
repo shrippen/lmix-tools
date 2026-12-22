@@ -8,12 +8,21 @@ window, `lmix-toolsd` as a service and on the command line.
 Sibling of [lmix](https://github.com/shrippen/lmix), the live mixer and
 show controller; both share the GStreamer elements and parts of the UI.
 
-Status: no tool yet; the OMT elements for GStreamer work. Requirements: `docs/LASTENHEFT.md`.
+Status: the OMT elements for GStreamer and the source list work. Requirements: `docs/LASTENHEFT.md`.
 
 Build (Rust, GStreamer 1.24 or newer; Qt 6 for the window):
 
     cargo build                 # everything without Qt
     cargo build -p lmix-tools   # the window
+
+Sources on the network, and the discovery servers of this user (shared with
+every NDI and OMT program):
+
+    lmix-toolsd sources
+    lmix-toolsd discovery --ndi 10.0.0.1,10.0.0.2 --omt 10.0.0.3:6399
+
+NDI needs its runtime (`libndi.so.6`, from NDI's SDK for Linux) and
+GStreamer's plugin for it, which `scripts/build-gst-ndi.sh` builds.
 
 OMT needs the official library, MIT, of which there are no Linux binaries:
 

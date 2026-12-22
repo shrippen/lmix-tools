@@ -3,7 +3,7 @@
 #
 #   scripts/check.sh core   structure limits; format, lints and tests of
 #                           everything without Qt
-#   scripts/check.sh omt    omtsink to omtsrc through the real libomt; needs
+#   scripts/check.sh omt    everything that needs the real libomt; itself needs
 #                           Avahi and IPv6, and what build-libomt.sh needs
 #                           unless OMT_LIBRARY_PATH names a built one
 #   scripts/check.sh ui     lints and tests of the window (needs Qt 6)
@@ -24,7 +24,9 @@ omt() {
     if [ ! -e "$folder/libomt.so" ]; then
         scripts/build-libomt.sh "$folder"
     fi
-    OMT_LIBRARY_PATH=$folder cargo test --locked -p gst-omt --test loop -- --ignored
+    export OMT_LIBRARY_PATH=$folder
+    cargo test --locked -p gst-omt --test loop -- --ignored
+    cargo test --locked -p lmix-netsource --test both -- --ignored
 }
 
 ui() {
