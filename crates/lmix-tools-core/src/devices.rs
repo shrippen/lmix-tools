@@ -20,9 +20,31 @@ const NODE_PLACES: &str = "audio.position";
 const PREFERRED: &str = "is-default";
 const OUTPUTS: &str = "Audio/Sink";
 
-/// PipeWire's PulseAudio side takes that many, and two if it does not know.
-pub const MAX_CHANNELS: i32 = 18;
-const STEREO: i32 = 2;
+/// PipeWire's names of the places in a room, with GStreamer's bits for them.
+/// PulseAudio knows no more, and takes no channel beyond six without one.
+const PLACES: [(&str, u32); MAX_CHANNELS] = [
+    ("FL", 0),
+    ("FR", 1),
+    ("FC", 2),
+    ("LFE", 3),
+    ("RL", 4),
+    ("RR", 5),
+    ("FLC", 6),
+    ("FRC", 7),
+    ("RC", 8),
+    ("SL", 10),
+    ("SR", 11),
+    ("TFL", 12),
+    ("TFR", 13),
+    ("TFC", 14),
+    ("TC", 15),
+    ("TRL", 16),
+    ("TRR", 17),
+    ("TRC", 20),
+];
+const MAX_CHANNELS: usize = 18;
+/// Of a device that does not say.
+const STEREO: usize = 2;
 
 /// What becomes of the sound when its device goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +58,9 @@ pub enum OnLoss {
 /// Where sound comes from.
 pub struct Input {
     pub element: gst::Element,
-    /// Its channels, each as it is.
     pub caps: gst::Caps,
+    /// For each channel to send, which of those that arrive it is.
+    pub order: Vec<usize>,
 }
 
 fn list(way: Way) -> Vec<gst::Device> {
@@ -100,31 +123,54 @@ fn preferred(way: Way) -> Option<gst::Device> {
     })
 }
 
-fn channels(device: &gst::Device) -> i32 {
-    if let Some(count) = property(device, NODE_CHANNELS).and_then(|count| count.parse().ok()) {
-        return count;
-    }
-    let Some(places) = property(device, NODE_PLACES) else {
-        return STEREO;
-    };
+/// The place of each channel; an empty name where it has none.
+fn places(device: &gst::Device) -> Vec<String> {
+    let places = property(device, NODE_PLACES).unwrap_or_default();
     let places = places.split(|c: char| !c.is_alphanumeric());
-    places.filter(|place| !place.is_empty()).count() as i32
+    let mut places: Vec<_> = places
+        .filter(|place| !place.is_empty())
+        .map(str::to_owned)
+        .collect();
+
+    let count = property(device, NODE_CHANNELS).and_then(|count| count.parse().ok());
+    if let Some(count) = count {
+        places.resize(count, String::new());
+    }
+    if places.is_empty() {
+        places.resize(STEREO, String::new());
+    }
+    places
 }
 
-/// Caps' fields for channels that are neither mixed nor left out.
-/// PulseAudio takes no more than six without a place for each: these are
-/// the first it knows of GStreamer's.
-pub fn separate(channels: i32) -> Result<String, Error> {
-    const UNKNOWN: [u32; 3] = [9, 18, 19];
-    if !(1..=MAX_CHANNELS).contains(&channels) {
-        let text = format!("{channels} channels: 1 to {MAX_CHANNELS} can be sent");
+/// How the first `asked` channels are taken, or all. PipeWire connects
+/// channels by place, and by number where the device has none. GStreamer
+/// orders them by place, so what arrives may have to be put in order:
+///
+/// ```text
+///  device: FL FR RL RR FC LFE   arrives: FL FR FC LFE RL RR   order: 0 1 4 5 2 3
+/// ```
+fn layout(places: &[String], asked: Option<i32>) -> Result<(gst::Caps, Vec<usize>), Error> {
+    let has = places.len();
+    let count = asked.map_or(Some(has), |asked| usize::try_from(asked).ok());
+    let count = count.filter(|count| (1..=has).contains(count));
+    let count = count.ok_or_else(|| Error::Setting(format!("The input has {has} channels")))?;
+
+    let bit = |place: &String| PLACES.iter().find(|(name, _)| name == place);
+    let bits: Option<Vec<u32>> = places.iter().map(|place| Some(bit(place)?.1)).collect();
+    let bits = bits.unwrap_or_else(|| PLACES.iter().map(|place| place.1).take(count).collect());
+    if count > bits.len() {
+        let text = format!("The input has {has} channels: ask for {MAX_CHANNELS} at most");
         return Err(Error::Setting(text));
     }
-    let places = (0..).filter(|place| !UNKNOWN.contains(place));
-    let mask: u64 = places.take(channels as usize).map(|place| 1 << place).sum();
-    Ok(format!(
-        "channels={channels},channel-mask=(bitmask){mask:#x}"
-    ))
+
+    let before = |bit: &u32| bits.iter().filter(|other| *other < bit).count();
+    let order = bits.iter().take(count).map(before).collect();
+    let mask: u64 = bits.iter().map(|bit| 1 << bit).sum();
+    let caps = gst::Caps::builder("audio/x-raw")
+        .field("channels", bits.len() as i32)
+        .field("channel-mask", gst::Bitmask::new(mask))
+        .build();
+    Ok((caps, order))
 }
 
 /// The source of an input, or of the one the system prefers. An output of
@@ -141,9 +187,7 @@ pub fn input(name: Option<&str>, count: Option<i32>) -> Result<Input, Error> {
             None => "The system prefers no sound input: name one".to_owned(),
         })
     })?;
-    let count = separate(count.unwrap_or_else(|| channels(&device)))?;
-    let caps = format!("audio/x-raw,{count}");
-    let caps = caps.parse().expect("caps of ours");
+    let (caps, order) = layout(&places(&device), count)?;
 
     // PipeWire's PulseAudio side: its own plugin (1.0) takes a virtual input
     // for an output, and `pipewiresrc` (1.6) now and then loses a third of
@@ -158,10 +202,18 @@ pub fn input(name: Option<&str>, count: Option<i32>) -> Result<Input, Error> {
         source.set_property("device", name);
         set_stream(&source, &[&STAY[..], &["stream.dont-remix"]].concat());
         let element = source;
-        return Ok(Input { element, caps });
+        return Ok(Input {
+            element,
+            caps,
+            order,
+        });
     }
     let element = device.create_element(None)?;
-    Ok(Input { element, caps })
+    Ok(Input {
+        element,
+        caps,
+        order,
+    })
 }
 
 /// The sink of an output.

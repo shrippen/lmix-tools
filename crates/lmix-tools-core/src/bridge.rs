@@ -50,7 +50,7 @@ pub fn send(settings: &Send) -> Result<Tool, Error> {
     };
     let input = devices::input(settings.input.as_deref(), settings.channels)?;
     let channels = make("capsfilter")?;
-    channels.set_property("caps", input.caps);
+    channels.set_property("caps", &input.caps);
     let format = make("capsfilter")?;
     format.set_property("caps", format_caps());
     let gain = gain(settings.gain_db)?;
@@ -58,6 +58,9 @@ pub fn send(settings: &Send) -> Result<Tool, Error> {
     let pipeline = gst::Pipeline::new();
     let queue = make("queue")?;
     let convert = make("audioconvert")?;
+    let arriving = input.caps.structure(0).expect("one").get::<i32>("channels");
+    let arriving = arriving.expect("a number") as usize;
+    convert.set_property("mix-matrix", speaker::pick(arriving, &input.order));
     let resample = make("audioresample")?;
     link(
         &pipeline,
