@@ -3,11 +3,14 @@
 use gstreamer as gst;
 use std::path::PathBuf;
 
-/// `libgstomt.so` lies beside the test's own folder: `target/<profile>/deps/..`.
+/// Cargo puts `libgstomt.so` into `target/<profile>/`, the test somewhere
+/// below it.
 fn plugin_file() -> PathBuf {
     let test = std::env::current_exe().expect("path of the test");
-    let profile = test.ancestors().nth(2).expect("target/<profile>");
-    profile.join("libgstomt.so")
+    test.ancestors()
+        .map(|folder| folder.join("libgstomt.so"))
+        .find(|file| file.exists())
+        .expect("libgstomt.so above the test: run `cargo build` first")
 }
 
 #[test]

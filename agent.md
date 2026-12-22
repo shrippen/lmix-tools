@@ -25,7 +25,5 @@ the owner's machine has the rules through the global `CLAUDE.md` already and rea
   to Gitea as the commit status `github / test`. The merge waits for that status on the
   PR's latest commit. It runs `scripts/check.sh core` and `scripts/check.sh ui`; run the
   same by hand before a push.
-- Until the mirror has Actions and the secret `GITEA_TOKEN`, no status comes; then a clean
-  run of both by hand counts, named in the PR.
 - The owner also confirms: a PR that changes `packaging/`.
 - Everything else: `RULES.md` (Repository) and the skill `pr-review`.

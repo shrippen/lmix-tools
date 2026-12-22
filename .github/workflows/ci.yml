@@ -48,15 +48,16 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:24.04
     steps:
-      # apt's pipx is too old for `pipx run <file>`.
+      # apt's pipx is too old for `pipx run <file>`. pip cannot replace the
+      # `packaging` that apt installs, so it goes beside it.
       - name: Tools
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates \
-            build-essential pkg-config python3-pip \
+            build-essential pkg-config python3-pip python3-venv \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
-          pip install -q --break-system-packages pipx
+          pip install -q --break-system-packages --ignore-installed packaging pipx
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c rustfmt -c clippy
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

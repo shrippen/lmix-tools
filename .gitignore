@@ -3,3 +3,5 @@
 *.log
 .claude/
 __pycache__/
+# Written by cxx-qt-build, with paths of this machine.
+.qmlls.ini
