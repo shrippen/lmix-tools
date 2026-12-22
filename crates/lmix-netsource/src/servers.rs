@@ -28,23 +28,35 @@ pub fn get(protocol: Protocol) -> Result<Vec<String>> {
     }
 }
 
-/// Sets the servers for programs that start from now on. Every other
-/// setting in the file stays.
-pub fn set(protocol: Protocol, servers: &[String]) -> Result<()> {
-    for server in servers {
-        check(server)?;
-    }
-    if protocol == Protocol::Omt && servers.len() > 1 {
-        return Err(invalid("OMT knows only one discovery server"));
+/// New servers for a protocol, checked and not yet written.
+pub struct Change {
+    file: PathBuf,
+    text: String,
+}
+
+impl Change {
+    /// Every other setting in the file stays.
+    pub fn new(protocol: Protocol, servers: &[String]) -> Result<Self> {
+        for server in servers {
+            check(server)?;
+        }
+        if protocol == Protocol::Omt && servers.len() > 1 {
+            return Err(invalid("OMT knows only one discovery server"));
+        }
+
+        let file = file(protocol)?;
+        let old = read(&file)?;
+        let text = match protocol {
+            Protocol::Ndi => ndi::set(&old, servers)?,
+            Protocol::Omt => omt::set(&old, servers.first())?,
+        };
+        Ok(Self { file, text })
     }
 
-    let file = file(protocol)?;
-    let old = read(&file)?;
-    let new = match protocol {
-        Protocol::Ndi => ndi::set(&old, servers)?,
-        Protocol::Omt => omt::set(&old, servers.first())?,
-    };
-    write(&file, &new)
+    /// Programs that start from now on use them.
+    pub fn write(&self) -> Result<()> {
+        write(&self.file, &self.text)
+    }
 }
 
 fn file(protocol: Protocol) -> Result<PathBuf> {
@@ -69,8 +81,11 @@ fn read(file: &Path) -> Result<String> {
     }
 }
 
-/// Other programs read the file at any time, so it changes at once.
+/// Other programs read the file at any time, so it changes at once. A link
+/// stays one; what it points at changes.
 fn write(file: &Path, text: &str) -> Result<()> {
+    let target = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
+    let file = target.as_path();
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -135,54 +150,68 @@ mod ndi {
     }
 }
 
-/// libomt writes the file flat, one element per setting, and so little of
-/// XML that it needs no parser.
+/// Edited as text at the places the parser finds, so comments and layout
+/// stay.
 mod omt {
     use super::*;
+    use roxmltree::{Document, Node};
 
-    const OPEN: &str = "<DiscoveryServer>";
-    const CLOSE: &str = "</DiscoveryServer>";
-    const EMPTY: &str = "<DiscoveryServer />";
-    const ROOT: &str = "<Settings />";
-    const ROOT_CLOSE: &str = "</Settings>";
+    const ROOT: &str = "Settings";
+    const SERVER: &str = "DiscoveryServer";
 
-    fn value(text: &str) -> Option<std::ops::Range<usize>> {
-        let start = text.find(OPEN)? + OPEN.len();
-        let end = start + text[start..].find(CLOSE)?;
-        Some(start..end)
+    fn parse(text: &str) -> Result<Document<'_>> {
+        let document = Document::parse(text);
+        let document = document.map_err(|error| broken(OMT_FILE, &error.to_string()))?;
+        if !document.root_element().has_tag_name(ROOT) {
+            return Err(broken(OMT_FILE, "no <Settings>"));
+        }
+        Ok(document)
+    }
+
+    /// The first one: libomt reads no other.
+    fn server<'a, 'b>(document: &'a Document<'b>) -> Option<Node<'a, 'b>> {
+        let mut settings = document.root_element().children();
+        settings.find(|setting| setting.has_tag_name(SERVER))
     }
 
     pub fn get(text: &str) -> Result<Vec<String>> {
-        let server = value(text).map_or("", |range| text[range].trim());
-        let server = server.strip_prefix(OMT_SCHEME).unwrap_or(server);
-        Ok(match server {
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let document = parse(text)?;
+        let address = server(&document).and_then(|server| server.text());
+        let address = address.unwrap_or_default().trim();
+        let address = address.strip_prefix(OMT_SCHEME).unwrap_or(address);
+        Ok(match address {
             "" => Vec::new(),
-            server => vec![server.to_owned()],
+            address => vec![address.to_owned()],
         })
     }
 
-    pub fn set(text: &str, server: Option<&String>) -> Result<String> {
-        let server = server.map_or(String::new(), |server| format!("{OMT_SCHEME}{server}"));
-        let element = format!("{OPEN}{server}{CLOSE}");
-
-        if let Some(range) = value(text) {
-            return Ok(format!(
-                "{}{server}{}",
-                &text[..range.start],
-                &text[range.end..]
-            ));
-        }
-        if text.contains(EMPTY) {
-            return Ok(text.replacen(EMPTY, &element, 1));
-        }
-        if text.trim().is_empty() || text.contains(ROOT) {
-            return Ok(format!("<Settings>\n  {element}\n</Settings>\n"));
+    pub fn set(text: &str, address: Option<&String>) -> Result<String> {
+        let address = address.map_or(String::new(), |address| format!("{OMT_SCHEME}{address}"));
+        let element = format!("<{SERVER}>{address}</{SERVER}>");
+        let whole = format!("<{ROOT}>\n  {element}\n</{ROOT}>");
+        if text.trim().is_empty() {
+            return Ok(format!("{whole}\n"));
         }
 
-        let end = text
-            .rfind(ROOT_CLOSE)
-            .ok_or_else(|| broken(OMT_FILE, "no <Settings>"))?;
-        Ok(format!("{}  {element}\n{}", &text[..end], &text[end..]))
+        let document = parse(text)?;
+        let root = document.root_element();
+        let (place, new) = match (server(&document), root.last_child()) {
+            (Some(server), _) => (server.range(), element),
+            (None, Some(last)) => {
+                let end = last.range().end;
+                (end..end, format!("  {element}\n"))
+            }
+            // `<Settings/>` or `<Settings></Settings>`
+            (None, None) => (root.range(), whole),
+        };
+        Ok(format!(
+            "{}{new}{}",
+            &text[..place.start],
+            &text[place.end..]
+        ))
     }
 }
 
@@ -237,10 +266,41 @@ mod tests {
     fn a_first_file_is_whole() {
         for old in ["", "<Settings />"] {
             let new = omt::set(old, Some(&"host".into())).unwrap();
-            assert!(new.starts_with("<Settings>") && new.ends_with("</Settings>\n"));
+            assert!(new.starts_with("<Settings>") && new.trim_end().ends_with("</Settings>"));
         }
         let new = ndi::set("", &list(&["host"])).unwrap();
         assert_eq!(ndi::get(&new).unwrap(), list(&["host"]));
+    }
+
+    /// Files edited by hand.
+    #[test]
+    fn every_way_to_write_the_omt_file_is_understood() {
+        for old in [
+            "<Settings/>",
+            "<Settings></Settings>",
+            "<Settings><DiscoveryServer/></Settings>",
+            "<Settings>\n  <!-- <DiscoveryServer>omt://old</DiscoveryServer> -->\n</Settings>",
+            "<?xml version=\"1.0\"?>\n<Settings>\n  <DiscoveryServer >x</DiscoveryServer >\n</Settings>",
+        ] {
+            let new = omt::set(old, Some(&"host".into())).unwrap();
+            assert_eq!(omt::get(&new).unwrap(), list(&["host"]), "{new}");
+            assert_eq!(new.contains("<!--"), old.contains("<!--"), "{new}");
+        }
+    }
+
+    #[test]
+    fn a_linked_file_stays_linked() {
+        let folder = env::temp_dir().join(format!("lmix-servers-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (file, link) = (folder.join("file"), folder.join("link"));
+        fs::write(&file, "old").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        write(&link, "new").unwrap();
+
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -1,4 +1,5 @@
-use lmix_netsource::{servers, Protocol};
+use lmix_netsource::servers::{self, Change};
+use lmix_netsource::Protocol;
 use std::error::Error;
 
 /// Show or set the discovery servers of this user
@@ -20,12 +21,17 @@ pub fn run(args: &Args) -> Result<(), Box<dyn Error>> {
         (Protocol::Ndi, args.ndi.clone()),
         (Protocol::Omt, args.omt.clone().map(|server| vec![server])),
     ];
+    // Both are checked before one is written.
+    let mut changes = Vec::new();
     for (protocol, servers) in wanted {
         let Some(mut servers) = servers else {
             continue;
         };
         servers.retain(|server| !server.is_empty());
-        servers::set(protocol, &servers)?;
+        changes.push(Change::new(protocol, &servers)?);
+    }
+    for change in changes {
+        change.write()?;
     }
 
     for protocol in Protocol::ALL {

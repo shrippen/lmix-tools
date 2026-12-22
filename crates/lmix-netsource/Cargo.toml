@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 gstreamer.workspace = true
 # The settings of NDI's libraries are JSON; other keys keep their order.
+roxmltree = "0.21"
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]

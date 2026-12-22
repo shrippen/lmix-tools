@@ -46,3 +46,13 @@ fn discovery_servers_are_kept() {
         "NDI  10.0.0.1, 10.0.0.2\nOMT  10.0.0.3:6399\n"
     );
 }
+
+#[test]
+fn one_wrong_server_changes_nothing() {
+    let args = ["discovery", "--ndi", "10.0.0.1", "--omt", "a b"];
+    let out = run("wrong-server", &args);
+
+    assert!(!out.status.success());
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wrong-server");
+    assert!(!home.join(".ndi").exists());
+}
