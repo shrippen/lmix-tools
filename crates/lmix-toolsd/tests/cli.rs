@@ -1,24 +1,30 @@
 //! The program as a user calls it.
 
+use std::fs::Permissions;
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 /// Runs it with an empty home and without any OMT or NDI library.
 fn run(home: &str, args: &[&str]) -> Output {
+    command(home, args).output().unwrap()
+}
+
+fn command(home: &str, args: &[&str]) -> Command {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(home);
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_lmix-toolsd"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lmix-toolsd"));
+    command
         .args(args)
         .env("HOME", home)
         .env("OMT_LIBRARY_PATH", "/nonexistent")
         .env("NDI_RUNTIME_DIR_V6", "/nonexistent")
         .env_remove("OMT_STORAGE_PATH")
-        .env_remove("NDI_CONFIG_DIR")
-        .output()
-        .unwrap()
+        .env_remove("NDI_CONFIG_DIR");
+    command
 }
 
 #[test]
@@ -65,6 +71,40 @@ fn a_pattern_without_any_protocol_says_why() {
     let errors = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
     assert!(errors.contains("OMT: The OMT library"), "{errors}");
+}
+
+#[test]
+fn the_doctor_names_what_is_missing() {
+    let out = run("doctor", &["doctor"]);
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("problem  OMT: The OMT library"), "{text}");
+    assert!(text.contains("problem  NDI: "), "{text}");
+}
+
+/// A firewalld that lets ssh in and nothing else.
+#[test]
+fn the_doctor_names_a_blocked_port() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("firewalld");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = folder.join("firewall-cmd");
+    let text = "#!/bin/sh\ncase \"$*\" in\n\
+                --state) echo running ;;\n\
+                --get-default-zone) echo public ;;\n\
+                *--list-services) echo ssh ;;\n\
+                esac\n";
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+
+    let out = command("doctor-firewall", &["doctor"])
+        .env("PATH", &folder)
+        .output()
+        .unwrap();
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("blocks 5353/udp, 6399-6600/tcp"), "{text}");
+    assert!(text.contains("--add-port=6399-6600/tcp"), "{text}");
 }
 
 /// As systemd does it: options from a file, stopped with SIGTERM.

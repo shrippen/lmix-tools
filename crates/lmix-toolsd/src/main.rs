@@ -1,6 +1,7 @@
 //! lmix-toolsd: the tools without Qt, as a service or on the command line.
 
 mod discovery;
+mod doctor;
 mod pattern;
 mod sources;
 mod stop;
@@ -21,17 +22,20 @@ enum Tool {
     Sources(sources::Args),
     Discovery(discovery::Args),
     Pattern(pattern::Args),
+    /// Check this machine for NDI and OMT
+    Doctor,
 }
 
 fn main() -> ExitCode {
     let result = match Args::parse().tool {
-        Tool::Sources(args) => sources::run(&args),
-        Tool::Discovery(args) => discovery::run(&args),
-        Tool::Pattern(args) => pattern::run(&args),
+        Tool::Sources(args) => sources::run(&args).map(|()| ExitCode::SUCCESS),
+        Tool::Discovery(args) => discovery::run(&args).map(|()| ExitCode::SUCCESS),
+        Tool::Pattern(args) => pattern::run(&args).map(|()| ExitCode::SUCCESS),
+        Tool::Doctor => doctor::run(),
     };
 
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
