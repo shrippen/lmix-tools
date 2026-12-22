@@ -1,6 +1,7 @@
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use std::fmt;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Protocol {
@@ -18,12 +19,11 @@ impl Protocol {
         }
     }
 
-    /// The element that receives, and its properties for a source's name
-    /// and its address.
-    pub(crate) fn receiver(self) -> (&'static str, &'static str, &'static str) {
+    /// The element that receives, and its property for a source's name.
+    pub(crate) fn receiver(self) -> (&'static str, &'static str) {
         match self {
-            Self::Ndi => ("ndisrc", "ndi-name", "url-address"),
-            Self::Omt => ("omtsrc", "address", "address"),
+            Self::Ndi => ("ndisrc", "ndi-name"),
+            Self::Omt => ("omtsrc", "address"),
         }
     }
 
@@ -33,13 +33,7 @@ impl Protocol {
             gst::DeviceProviderFactory::by_name(self.provider()).ok_or(Missing::Plugin(self))?;
 
         match self {
-            // It starts only with the runtime. Its reason stays in
-            // GStreamer's log.
-            Self::Ndi => {
-                provider.start().map_err(|_| Missing::NdiRuntime)?;
-                provider.stop();
-                Ok(())
-            }
+            Self::Ndi => start_ndi(&provider),
             Self::Omt => check_omt(),
         }
     }
@@ -52,6 +46,20 @@ impl fmt::Display for Protocol {
             Self::Omt => "OMT",
         })
     }
+}
+
+/// Starts the search for NDI, once and for good: gst-plugin-ndi (0.15.4)
+/// finds nothing any more after a stop. It starts only with the runtime;
+/// the plugin's reason stays in GStreamer's log.
+fn start_ndi(provider: &gst::DeviceProvider) -> Result<(), Missing> {
+    static RUNNING: Mutex<bool> = Mutex::new(false);
+
+    let mut running = RUNNING.lock().unwrap();
+    if !*running {
+        provider.start().map_err(|_| Missing::NdiRuntime)?;
+        *running = true;
+    }
+    Ok(())
 }
 
 /// `omtsrc` loads its library on the way to READY and says what is wrong.

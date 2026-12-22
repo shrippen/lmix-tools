@@ -14,9 +14,13 @@ fn ndi_is_listed_and_omt_named_as_missing() {
     let finder = Finder::start();
 
     let ndi = Source::named(Protocol::Ndi, fake_ndi::SOURCE);
-    assert_eq!(finder.sources(), [ndi]);
+    assert_eq!(finder.sources(), std::slice::from_ref(&ndi));
     let [Missing::Omt(reason)] = finder.missing() else {
         panic!("{:?}", finder.missing());
     };
     assert!(reason.contains("OMT_LIBRARY_PATH"), "{reason}");
+
+    // A window that opens its list a second time.
+    drop(finder);
+    assert_eq!(Finder::start().sources(), [ndi]);
 }

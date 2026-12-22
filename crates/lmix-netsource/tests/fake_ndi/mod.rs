@@ -1,10 +1,12 @@
 //! A stand-in for GStreamer's NDI plugin, as the real one needs NDI's
 //! proprietary runtime: same names, class and device name, one source.
+//! And the same flaw: after a stop it finds nothing any more.
 
 use gstreamer as gst;
 use gstreamer::glib;
 use gstreamer::prelude::*;
 use gstreamer::subclass::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const SOURCE: &str = "STAGE (Cam 1)";
 
@@ -25,7 +27,9 @@ glib::wrapper! {
 }
 
 #[derive(Default)]
-pub struct FakeProviderImp;
+pub struct FakeProviderImp {
+    stopped: AtomicBool,
+}
 
 #[glib::object_subclass]
 impl ObjectSubclass for FakeProviderImp {
@@ -52,6 +56,9 @@ impl DeviceProviderImpl for FakeProviderImp {
     }
 
     fn start(&self) -> Result<(), gst::LoggableError> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         let device: FakeDevice = glib::Object::builder()
             .property("display-name", SOURCE)
             .property("device-class", "Source/Audio/Video/Network")
@@ -61,7 +68,9 @@ impl DeviceProviderImpl for FakeProviderImp {
         Ok(())
     }
 
-    fn stop(&self) {}
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
 }
 
 glib::wrapper! {
