@@ -1,6 +1,8 @@
 //! The tools without a user interface: their pipelines (LASTENHEFT §6.3).
 //! Both programs, `lmix-toolsd` and `lmix-tools`, build on it.
 
+pub mod bridge;
+pub mod devices;
 pub mod doctor;
 mod error;
 mod input;

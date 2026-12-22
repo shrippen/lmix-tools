@@ -11,10 +11,10 @@
 mod measure;
 
 pub use crate::input::Stream;
-pub use crate::speaker::outputs;
 pub use measure::{Picture, Scan, Signal, Sound, Values};
 
 use crate::input::{self, Media};
+use crate::speaker::Buffer;
 use crate::{attach, make, speaker, Error, Tool};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -44,7 +44,7 @@ pub struct Settings {
     pub source: Source,
     pub stream: Stream,
     pub pace: Pace,
-    /// One of `outputs()`; `None`: the system's choice.
+    /// One of `devices::names`; `None`: the system's choice.
     pub output: Option<String>,
     pub speaker: Speaker,
     pub volume_db: f64,
@@ -86,7 +86,7 @@ impl Monitor {
     /// Shows the source in `pictures`: sinks that take raw video.
     pub fn start(settings: &Settings, pictures: Vec<gst::Element>) -> Result<Self, Error> {
         let pipeline = gst::Pipeline::new();
-        speaker::hurry(&pipeline);
+        speaker::set_buffer(&pipeline, Buffer::Short);
         let meter = Meter::default();
         if settings.pace == Pace::Immediate {
             pictures.iter().for_each(show_at_once);
@@ -165,8 +165,7 @@ impl Monitor {
     }
 
     pub fn set_volume(&self, db: f64) {
-        self.volume
-            .set_property("volume", 10f64.powf(db / 20.0).clamp(0.0, 10.0));
+        speaker::amplify(&self.volume, db);
     }
 
     pub fn set_speaker(&self, speaker: Speaker) {

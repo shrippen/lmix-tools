@@ -48,6 +48,14 @@ same options (whatever has a `#` in quotes: `pattern: "#ff8000"`):
     lmix-toolsd pattern --name Stage --pattern motion --size 1280x720 --fps 59.94
     lmix-toolsd pattern --help
 
+Sound between this machine and the network: a microphone, or what an output
+plays, becomes a source; channels 1 and 2 of a source play on an output. A
+device that goes ends the bridge, a source that goes is waited for:
+
+    lmix-toolsd audio devices
+    lmix-toolsd audio send --input "USB Audio" --name Talkback --channels 1 --gain 6
+    lmix-toolsd audio play --source "STUDIO (Camera 1)" --output "Headphones"
+
 NDI needs its runtime (`libndi.so.6`, from NDI's SDK for Linux) and
 GStreamer's plugin for it, which `scripts/build-gst-ndi.sh` builds.
 

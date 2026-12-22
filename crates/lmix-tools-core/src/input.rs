@@ -12,17 +12,20 @@ pub enum Media {
     Audio,
 }
 
-/// Which picture to ask the source for.
+/// What to ask the source for: which picture beside the sound, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Stream {
     #[default]
     Full,
     /// Small and light on the network.
     Proxy,
+    /// Sound alone.
+    Sound,
 }
 
 /// `bandwidth` of `ndisrc`: NDI's own numbers.
 const NDI_LOWEST: i32 = 0;
+const NDI_SOUND: i32 = 10;
 /// NDI waits for a lost source by itself. `ndisrc` would end the stream.
 const NDI_PATIENCE_MS: u32 = u32::MAX;
 
@@ -47,12 +50,17 @@ pub fn add(
     let splitter = match source.protocol {
         Protocol::Omt => {
             receiver.set_property("preview", stream == Stream::Proxy);
+            if stream == Stream::Sound {
+                receiver.set_property_from_str("media", "audio");
+            }
             pipeline.add(&receiver)?;
             receiver.clone()
         }
         Protocol::Ndi => {
-            if stream == Stream::Proxy {
-                receiver.set_property("bandwidth", NDI_LOWEST);
+            match stream {
+                Stream::Full => {}
+                Stream::Proxy => receiver.set_property("bandwidth", NDI_LOWEST),
+                Stream::Sound => receiver.set_property("bandwidth", NDI_SOUND),
             }
             receiver.set_property("timeout", NDI_PATIENCE_MS);
             receiver.set_property("connect-timeout", NDI_PATIENCE_MS);
