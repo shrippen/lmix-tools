@@ -83,19 +83,38 @@ fn the_doctor_names_what_is_missing() {
     assert!(text.contains("problem  NDI: "), "{text}");
 }
 
+/// A `firewall-cmd` of this script's text, alone in its folder.
+fn fake_firewalld(folder: &str, text: &str) -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = folder.join("firewall-cmd");
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+    folder
+}
+
+#[test]
+fn a_silent_firewalld_counts_as_running() {
+    let folder = fake_firewalld("silent", "#!/bin/sh\nexec /bin/sleep 5\n");
+
+    let out = command("doctor-silent", &["doctor"])
+        .env("PATH", &folder)
+        .output()
+        .unwrap();
+
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("firewalld runs, but"), "{text}");
+}
+
 /// A firewalld that lets ssh in and nothing else.
 #[test]
 fn the_doctor_names_a_blocked_port() {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("firewalld");
-    std::fs::create_dir_all(&folder).unwrap();
-    let script = folder.join("firewall-cmd");
-    let text = "#!/bin/sh\ncase \"$*\" in\n\
+    let script = "#!/bin/sh\ncase \"$*\" in\n\
                 --state) echo running ;;\n\
                 --get-default-zone) echo public ;;\n\
                 *--list-services) echo ssh ;;\n\
                 esac\n";
-    std::fs::write(&script, text).unwrap();
-    std::fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+    let folder = fake_firewalld("firewalld", script);
 
     let out = command("doctor-firewall", &["doctor"])
         .env("PATH", &folder)
@@ -103,8 +122,9 @@ fn the_doctor_names_a_blocked_port() {
         .unwrap();
 
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("blocks 5353/udp, 6399-6600/tcp"), "{text}");
-    assert!(text.contains("--add-port=6399-6600/tcp"), "{text}");
+    assert!(text.contains("blocks 5353/udp"), "{text}");
+    assert!(text.contains("blocks 6400-6600/tcp"), "{text}");
+    assert!(text.contains("--add-port=6400-6600/tcp"), "{text}");
 }
 
 /// As systemd does it: options from a file, stopped with SIGTERM.

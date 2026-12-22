@@ -4,7 +4,10 @@ use super::{Finding, Stops};
 use std::ffi::CStr;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
+use std::path::Path;
 use std::ptr::null_mut;
+
+const INTERFACES: &str = "/sys/class/net";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Multicast {
@@ -12,7 +15,8 @@ pub enum Multicast {
     Unable,
 }
 
-/// An interface that is up, not the loopback, and has an address.
+/// An interface that is up, neither the loopback nor held by a bridge, and
+/// has an address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interface {
     pub name: String,
@@ -28,7 +32,7 @@ struct Entry {
 }
 
 pub fn list() -> io::Result<Vec<Interface>> {
-    Ok(group(entries()?))
+    Ok(group(entries()?, is_bridge_port))
 }
 
 fn entries() -> io::Result<Vec<Entry>> {
@@ -79,11 +83,26 @@ unsafe fn address(address: *const libc::sockaddr) -> Option<IpAddr> {
     }
 }
 
-fn group(entries: Vec<Entry>) -> Vec<Interface> {
+/// What a bridge holds, e.g. a container's `veth`, is no network of its own.
+fn is_bridge_port(name: &str) -> bool {
+    Path::new(INTERFACES).join(name).join("brport").exists()
+}
+
+/// How OMT finds sources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Discovery {
+    Mdns,
+    Server,
+}
+
+fn group(entries: Vec<Entry>, is_port: impl Fn(&str) -> bool) -> Vec<Interface> {
     let mut interfaces: Vec<Interface> = Vec::new();
     for entry in entries {
         let has = |flag: i32| entry.flags & flag as u32 != 0;
         if !has(libc::IFF_UP) || !has(libc::IFF_RUNNING) || has(libc::IFF_LOOPBACK) {
+            continue;
+        }
+        if is_port(&entry.name) {
             continue;
         }
 
@@ -105,9 +124,9 @@ fn group(entries: Vec<Entry>) -> Vec<Interface> {
     interfaces
 }
 
-pub fn examine(interfaces: &io::Result<Vec<Interface>>) -> Vec<Finding> {
+pub fn examine(interfaces: &io::Result<Vec<Interface>>, discovery: Discovery) -> Vec<Finding> {
     let mut findings = match interfaces {
-        Ok(interfaces) => judge(interfaces),
+        Ok(interfaces) => judge(interfaces, discovery),
         Err(error) => vec![Finding::Note(format!(
             "Network: the interfaces could not be read: {error}"
         ))],
@@ -116,7 +135,7 @@ pub fn examine(interfaces: &io::Result<Vec<Interface>>) -> Vec<Finding> {
     findings
 }
 
-fn judge(interfaces: &[Interface]) -> Vec<Finding> {
+fn judge(interfaces: &[Interface], discovery: Discovery) -> Vec<Finding> {
     if interfaces.is_empty() {
         return vec![Finding::Problem {
             text: "Network: no interface is up besides the loopback".to_owned(),
@@ -133,23 +152,32 @@ fn judge(interfaces: &[Interface]) -> Vec<Finding> {
         Finding::Note(format!("{list}; sources may be searched on the wrong one"))
     };
 
+    vec![found, multicast(interfaces, discovery)]
+}
+
+/// mDNS needs it; with a discovery server OMT goes on without.
+fn multicast(interfaces: &[Interface], discovery: Discovery) -> Finding {
     let able = interfaces
         .iter()
         .any(|interface| interface.multicast == Multicast::Able);
-    let multicast = if able {
-        Finding::Ok("mDNS: an interface can do multicast".to_owned())
-    } else {
-        Finding::Problem {
-            text: "mDNS: no interface can do multicast, so no source is found".to_owned(),
-            remedy: Some(format!(
-                "sudo ip link set {} multicast on, or name a server with \
-                 \"lmix-toolsd discovery\".",
-                interfaces[0].name
-            )),
-            stops: Stops::Omt,
-        }
-    };
-    vec![found, multicast]
+    if able {
+        return Finding::Ok("mDNS: an interface can do multicast".to_owned());
+    }
+
+    if discovery == Discovery::Server {
+        return Finding::Note(
+            "mDNS: no interface can do multicast; OMT asks its discovery server".to_owned(),
+        );
+    }
+    Finding::Problem {
+        text: "mDNS: no interface can do multicast, so no source is found".to_owned(),
+        remedy: Some(format!(
+            "sudo ip link set {} multicast on, or name a server with \
+             \"lmix-toolsd discovery\".",
+            interfaces[0].name
+        )),
+        stops: Stops::Omt,
+    }
 }
 
 /// Example: `eth0 (10.0.0.2, fe80::1)`.
@@ -189,12 +217,15 @@ mod tests {
 
     #[test]
     fn addresses_stand_with_their_active_interface() {
-        let interfaces = group(vec![
-            entry("lo", UP | libc::IFF_LOOPBACK, "127.0.0.1"),
-            entry("eth0", UP | libc::IFF_MULTICAST, "10.0.0.2"),
-            entry("eth1", libc::IFF_UP, "10.0.1.2"),
-            entry("eth0", UP | libc::IFF_MULTICAST, "fe80::1"),
-        ]);
+        let interfaces = group(
+            vec![
+                entry("lo", UP | libc::IFF_LOOPBACK, "127.0.0.1"),
+                entry("eth0", UP | libc::IFF_MULTICAST, "10.0.0.2"),
+                entry("eth1", libc::IFF_UP, "10.0.1.2"),
+                entry("eth0", UP | libc::IFF_MULTICAST, "fe80::1"),
+            ],
+            |_| false,
+        );
 
         assert_eq!(interfaces.len(), 1);
         assert_eq!(describe(&interfaces[0]), "eth0 (10.0.0.2, fe80::1)");
@@ -203,19 +234,48 @@ mod tests {
     #[test]
     fn no_interface_and_no_multicast_are_problems() {
         let is_problem = |finding: &Finding| matches!(finding, Finding::Problem { .. });
-        assert!(judge(&[]).iter().any(is_problem));
+        assert!(judge(&[], Discovery::Mdns).iter().any(is_problem));
 
-        let tunnel = group(vec![entry("tun0", UP, "10.0.0.2")]);
-        assert!(judge(&tunnel).iter().any(is_problem));
+        let tunnel = group(vec![entry("tun0", UP, "10.0.0.2")], |_| false);
+        assert!(judge(&tunnel, Discovery::Mdns).iter().any(is_problem));
     }
 
     #[test]
     fn several_interfaces_are_noted() {
-        let two = group(vec![
-            entry("eth0", UP | libc::IFF_MULTICAST, "10.0.0.2"),
-            entry("wlan0", UP, "10.0.1.2"),
-        ]);
+        let two = group(
+            vec![
+                entry("eth0", UP | libc::IFF_MULTICAST, "10.0.0.2"),
+                entry("wlan0", UP, "10.0.1.2"),
+            ],
+            |_| false,
+        );
 
-        assert!(matches!(judge(&two)[0], Finding::Note(_)));
+        assert!(matches!(judge(&two, Discovery::Mdns)[0], Finding::Note(_)));
+    }
+
+    #[test]
+    fn bridge_ports_are_left_out() {
+        let entries = vec![
+            entry("docker0", UP, "172.17.0.1"),
+            entry("veth1a2b", UP, "fe80::1"),
+        ];
+
+        let interfaces = group(entries, |name| name.starts_with("veth"));
+
+        assert_eq!(interfaces.len(), 1, "{interfaces:?}");
+    }
+
+    #[test]
+    fn with_a_discovery_server_multicast_is_optional() {
+        let tunnel = group(vec![entry("tun0", UP, "10.0.0.2")], |_| false);
+
+        let findings = judge(&tunnel, Discovery::Server);
+
+        assert!(
+            !findings
+                .iter()
+                .any(|finding| matches!(finding, Finding::Problem { .. })),
+            "{findings:?}"
+        );
     }
 }
