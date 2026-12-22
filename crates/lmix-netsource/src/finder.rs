@@ -7,16 +7,38 @@ use gstreamer::prelude::*;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Source {
     pub protocol: Protocol,
-    /// `MACHINE (Channel)`
+    /// `MACHINE (Channel)`, or the address of a source given by hand.
     pub full_name: String,
+    origin: Origin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Origin {
+    Found,
+    ByHand,
 }
 
 impl Source {
+    /// A source the search does not see, e.g. behind a router: `host:port`,
+    /// for OMT also `omt://host:port`.
+    pub fn at(protocol: Protocol, address: &str) -> Self {
+        let address = match protocol {
+            Protocol::Omt if !address.starts_with(OMT_SCHEME) => format!("{OMT_SCHEME}{address}"),
+            _ => address.to_owned(),
+        };
+        Self {
+            protocol,
+            full_name: address,
+            origin: Origin::ByHand,
+        }
+    }
+
     /// A source by its name on the network, found already or not.
     pub fn named(protocol: Protocol, full_name: &str) -> Self {
         Self {
             protocol,
             full_name: full_name.to_owned(),
+            origin: Origin::Found,
         }
     }
 
@@ -26,12 +48,18 @@ impl Source {
 
     /// The element that receives it.
     pub fn receiver(&self) -> Result<gst::Element, glib::BoolError> {
-        let (element, property) = self.protocol.receiver();
+        let (element, by_name, by_address) = self.protocol.receiver();
+        let property = match self.origin {
+            Origin::Found => by_name,
+            Origin::ByHand => by_address,
+        };
         gst::ElementFactory::make(element)
             .property(property, &self.full_name)
             .build()
     }
 }
+
+const OMT_SCHEME: &str = "omt://";
 
 /// Searches the network for as long as it lives.
 pub struct Finder {

@@ -6,7 +6,8 @@
 # core: Ubuntu 24.04 (GStreamer 1.24, as lmix's engine): structure limits,
 # format, lints and tests of everything without Qt; then OMT through the
 # official library, built from its source.
-# ui: Arch, for the Qt 6 of the development machine: the window, offscreen.
+# ui: Arch, for the Qt 6 of the development machine: the window, offscreen;
+# then with an OMT source on a virtual screen, by its picture and keys.
 #
 # Stays local: everything with an NDI runtime (proprietary, never fetched
 # here), vMix, a sound card or a real screen.
@@ -87,7 +88,10 @@ jobs:
       - name: Tools
         run: |
           pacman -Syu --noconfirm --needed git nodejs rust base-devel \
-            qt6-base qt6-declarative qt6-tools gstreamer gst-plugins-base
+            qt6-base qt6-declarative qt6-tools gstreamer gst-plugins-base \
+            gst-plugins-good gst-plugins-bad gst-plugin-qml6 mesa kirigami \
+            xorg-server-xvfb openbox xdotool ttf-dejavu \
+            clang dotnet-sdk zlib avahi dbus
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -95,6 +99,13 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           scripts/check.sh ui
+
+      - name: Window
+        run: |
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+          avahi-daemon --daemonize --no-rlimits
+          scripts/check.sh window
 
   # Also runs when a check failed or was cancelled, so Gitea never keeps
   # a stale "pending".

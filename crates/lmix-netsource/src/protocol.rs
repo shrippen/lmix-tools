@@ -19,11 +19,12 @@ impl Protocol {
         }
     }
 
-    /// The element that receives, and its property for a source's name.
-    pub(crate) fn receiver(self) -> (&'static str, &'static str) {
+    /// The element that receives, and its properties for a source's name
+    /// and its address.
+    pub(crate) fn receiver(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::Ndi => ("ndisrc", "ndi-name"),
-            Self::Omt => ("omtsrc", "address"),
+            Self::Ndi => ("ndisrc", "ndi-name", "url-address"),
+            Self::Omt => ("omtsrc", "address", "address"),
         }
     }
 

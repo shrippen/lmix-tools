@@ -860,9 +860,18 @@ dependencies = [
 name = "lmix-tools"
 version = "0.1.0"
 dependencies = [
+ "clap",
+ "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "gstreamer",
+ "gstreamer-app",
+ "lmix-netsource",
+ "lmix-tools-core",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
 ]
 
 [[package]]

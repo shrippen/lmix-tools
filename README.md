@@ -8,8 +8,8 @@ window, `lmix-toolsd` as a service and on the command line.
 Sibling of [lmix](https://github.com/shrippen/lmix), the live mixer and
 show controller; both share the GStreamer elements and parts of the UI.
 
-Status: the OMT elements for GStreamer, the source list and the test
-patterns work. Requirements: `docs/LASTENHEFT.md`.
+Status: the OMT elements for GStreamer, the source list, the test patterns
+and the monitor work. Requirements: `docs/LASTENHEFT.md`.
 
 Build (Rust, GStreamer 1.24 or newer; Qt 6 for the window):
 
@@ -32,6 +32,14 @@ are reported, but receiving works:
 Where only root reads the firewall's rules, keep your discovery server and
 libraries in sight, which plain `sudo` loses:
 `sudo --preserve-env=OMT_LIBRARY_PATH,NDI_RUNTIME_DIR_V6,GST_PLUGIN_PATH OMT_STORAGE_PATH=$HOME/.OMT lmix-toolsd doctor`.
+
+The monitor shows a source with sound, levels, tally and guides. Keys: F full
+screen, M mute, I values, Esc back. Options are kept per `--name`:
+
+    lmix-tools --source "STUDIO (Camera 1)" --protocol omt --fullscreen
+    lmix-tools --name second --address 10.0.0.5:6400 --protocol omt
+
+It needs Qt 6 and GStreamer's `qml6glsink` (gst-plugin-qml6).
 
 A test picture and tone, on the command line or as a service
 (`packaging/systemd/lmix-tools-pattern@.service`), whose YAML file takes the
