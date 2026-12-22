@@ -13,6 +13,12 @@ Item {
     readonly property bool busy: panelOpen || sourceButton.visualFocus || viewButton.visualFocus
                                  || soundButton.visualFocus || fullscreenButton.visualFocus
 
+    function closePanels() {
+        sources.close()
+        looks.close()
+        sound.close()
+    }
+
     signal change(var edit)
     signal toggleFullscreen()
     signal findOutputs()

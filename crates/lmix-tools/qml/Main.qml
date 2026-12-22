@@ -19,8 +19,8 @@ import org.lmix.tools
 Window {
     id: window
 
-    property var options: JSON.parse(core.options())
-    property var now: JSON.parse(core.state())
+    property var options: JSON.parse(monitorCore.options())
+    property var now: JSON.parse(monitorCore.state())
     readonly property var view: options.view
     property bool placed: false
     readonly property bool windowed: view.fullscreen === "off"
@@ -32,7 +32,7 @@ Window {
         const next = JSON.parse(JSON.stringify(options))
         edit(next)
         options = next
-        core.setOptions(JSON.stringify(next))
+        monitorCore.setOptions(JSON.stringify(next))
     }
 
     function toggleFullscreen() {
@@ -76,14 +76,14 @@ Window {
     }
 
     MonitorCore {
-        id: core
+        id: monitorCore
     }
 
     Timer {
         interval: window.pollMs
         running: true
         repeat: true
-        onTriggered: window.now = JSON.parse(core.state())
+        onTriggered: window.now = JSON.parse(monitorCore.state())
     }
 
     Timer {
@@ -97,7 +97,7 @@ Window {
     MonitorView {
         id: screenView
         anchors.fill: parent
-        core: core
+        core: monitorCore
         options: window.options
         now: window.now
     }
@@ -115,9 +115,9 @@ Window {
     }
     Key {
         sequence: "Esc"
-        // An open panel closes first.
-        enabled: !controls.panelOpen
-        onActivated: window.change(o => o.view.fullscreen = "off")
+        // An open panel closes first; another screen may have the keyboard.
+        onActivated: controls.panelOpen ? controls.closePanels()
+                                        : window.change(o => o.view.fullscreen = "off")
     }
     Key {
         sequence: "M"
@@ -176,7 +176,7 @@ Window {
         now: window.now
         onChange: edit => window.change(edit)
         onToggleFullscreen: window.toggleFullscreen()
-        onFindOutputs: core.findOutputs()
+        onFindOutputs: monitorCore.findOutputs()
     }
 
     // The other screens.
@@ -196,7 +196,7 @@ Window {
 
             MonitorView {
                 anchors.fill: parent
-                core: core
+                core: monitorCore
                 options: window.options
                 now: window.now
             }

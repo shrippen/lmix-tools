@@ -13,7 +13,24 @@ use std::pin::Pin;
 
 #[cxx_qt::bridge]
 mod qobject {
+    #[namespace = "Qt"]
+    #[repr(i32)]
+    enum ApplicationAttribute {
+        AA_ShareOpenGLContexts = 18,
+    }
+
+    #[namespace = "Qt"]
     unsafe extern "C++" {
+        include!(<QtCore/QCoreApplication>);
+        type ApplicationAttribute;
+    }
+
+    unsafe extern "C++" {
+        type QCoreApplication;
+        #[Self = "QCoreApplication"]
+        #[cxx_name = "setAttribute"]
+        fn set_attribute(attribute: ApplicationAttribute, on: bool);
+
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
 
@@ -57,6 +74,14 @@ mod qobject {
         #[qinvokable]
         fn state(self: Pin<&mut Self>) -> QString;
     }
+}
+
+/// One picture for the windows of all screens. Before the application.
+pub fn share_opengl() {
+    qobject::QCoreApplication::set_attribute(
+        qobject::ApplicationAttribute::AA_ShareOpenGLContexts,
+        true,
+    );
 }
 
 pub struct MonitorCoreRust {

@@ -34,6 +34,7 @@ fn main() {
         exit(1);
     }
 
+    bridge::share_opengl();
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
 

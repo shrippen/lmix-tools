@@ -90,7 +90,7 @@ jobs:
           pacman -Syu --noconfirm --needed git nodejs rust base-devel \
             qt6-base qt6-declarative qt6-tools gstreamer gst-plugins-base \
             gst-plugins-good gst-plugins-bad gst-plugin-qml6 mesa kirigami \
-            xorg-server-xvfb openbox xdotool ttf-dejavu \
+            xorg-server-xvfb openbox xdotool xorg-xrandr ttf-dejavu \
             clang dotnet-sdk zlib avahi dbus
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

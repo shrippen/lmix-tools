@@ -20,9 +20,13 @@ const COLOR: [u8; 3] = [0, 200, 0];
 /// Rounding of the video's way there and back.
 const NEAR: i32 = 12;
 const SCREEN: (usize, usize) = (1280, 1024);
-const WINDOW: (usize, usize) = (960, 540);
+/// Fits on half of the screen.
+const WINDOW: (usize, usize) = (600, 540);
 /// Within the bar's first button, from the window's bottom left.
 const BUTTON: (usize, usize) = (40, 34);
+
+/// Within the light edge of its panel.
+const PANEL: (usize, usize) = (20, 70);
 
 struct Program {
     child: Child,
@@ -30,6 +34,7 @@ struct Program {
 }
 
 impl Program {
+    /// The window shows `source`; `view` has further options of its view.
     fn start(source: &str, view: &str) -> Self {
         let config = PathBuf::from(env!("OUT_DIR")).join("window");
         let settings = config.join("lmix-tools/monitor.yaml");
@@ -54,10 +59,13 @@ impl Program {
     }
 
     /// The button at the left end of the bar opens the sources.
-    fn click_sources(&self, window_height: usize) {
-        let y = (window_height - BUTTON.1).to_string();
-        let to = ["mousemove", &BUTTON.0.to_string(), &y];
-        self.act(&[&to[..], &["sleep", "0.3", "click", "1", "sleep", "0.5"]].concat());
+    fn click_sources(&self, left: usize, bottom: usize) {
+        let to = [left + BUTTON.0, bottom - BUTTON.1].map(|at| at.to_string());
+        let to = ["mousemove", &to[0], &to[1]];
+        run(
+            "xdotool",
+            &[&to[..], &["sleep", "0.3", "click", "1", "sleep", "0.5"]].concat(),
+        );
     }
 
     fn act(&self, actions: &[&str]) {
@@ -118,6 +126,36 @@ impl Shot {
             .into_iter()
             .all(|(a, b)| (i32::from(a) - i32::from(b)).abs() <= NEAR)
     }
+}
+
+/// The screen as two, side by side.
+struct TwoScreens;
+
+impl TwoScreens {
+    const NAMES: [&str; 2] = ["left", "right"];
+
+    fn split() -> Self {
+        let (width, height) = (SCREEN.0 / 2, SCREEN.1);
+        for (index, name) in Self::NAMES.iter().enumerate() {
+            let place = format!("{width}/170x{height}/270+{}+0", index * width);
+            let output = ["screen", "none"][index];
+            run("xrandr", &["--setmonitor", name, &place, output]);
+        }
+        Self
+    }
+}
+
+impl Drop for TwoScreens {
+    fn drop(&mut self) {
+        for name in Self::NAMES {
+            run("xrandr", &["--delmonitor", name]);
+        }
+    }
+}
+
+fn run(program: &str, args: &[&str]) {
+    let done = Command::new(program).args(args).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
 }
 
 fn wait_for(what: &str, condition: impl Fn() -> bool) {
@@ -181,7 +219,7 @@ fn the_window_shows_the_source_and_its_helps() {
     wait_for("its end", || !red());
 
     // Keys, and what is kept of them; also after a click.
-    program.click_sources(WINDOW.1);
+    program.click_sources(0, WINDOW.1);
     program.press("Escape");
     program.press("m");
     wait_for("the sound", || program.kept("muted: false"));
@@ -191,7 +229,7 @@ fn the_window_shows_the_source_and_its_helps() {
     let corner = (SCREEN.0 / 2 + 200, SCREEN.1 - 200);
     wait_for("full screen", || Shot::take().is(corner.0, corner.1, COLOR));
     assert!(program.kept("fullscreen: one"));
-    program.click_sources(SCREEN.1);
+    program.click_sources(0, SCREEN.1);
     program.press("Escape");
     std::thread::sleep(Duration::from_secs(1));
     assert!(
@@ -209,4 +247,50 @@ fn the_window_shows_the_source_and_its_helps() {
 
     let status = program.close();
     assert!(status.success(), "{status}");
+}
+
+#[test]
+#[ignore = "needs libomt, a screen, xdotool and xrandr, see scripts/check.sh"]
+fn every_screen_shows_the_source_until_esc() {
+    lmix_tools_core::start_engine().unwrap();
+    let _screens = TwoScreens::split();
+    let name = format!("Screens-{}", std::process::id());
+    let machine = gst::glib::host_name().to_uppercase();
+    let _sending = send(&name);
+    let program = Program::start(&format!("{machine} ({name})"), "fullscreen: all");
+
+    let (left, right) = (SCREEN.0 / 4 + 50, SCREEN.0 * 3 / 4 + 50);
+    let middle = SCREEN.1 / 2 + 50;
+    wait_for("both pictures", || {
+        let shot = Shot::take();
+        shot.is(left, middle, COLOR) && shot.is(right, middle, COLOR)
+    });
+
+    // The bar is on either screen: the window manager's choice.
+    let open = [0, SCREEN.0 / 2].into_iter().find(|start| {
+        program.click_sources(*start, SCREEN.1);
+        let [r, g, b] = Shot::take().at(start + PANEL.0, SCREEN.1 - PANEL.1);
+        r.min(g).min(b) > 200
+    });
+
+    // The panel is open on one, the keyboard is on the other.
+    let other = if open.expect("a panel") == 0 {
+        right
+    } else {
+        left
+    };
+    let other = [other, middle].map(|at| at.to_string());
+    let click = ["mousemove", &other[0], &other[1], "click", "1"];
+    // Not `press`: it would pick the window.
+    run(
+        "xdotool",
+        &[&click[..], &["sleep", "0.5", "key", "Escape"]].concat(),
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        !program.kept("fullscreen: off"),
+        "Esc closes the panel first"
+    );
+    run("xdotool", &["key", "Escape"]);
+    wait_for("the window", || program.kept("fullscreen: off"));
 }
