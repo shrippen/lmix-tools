@@ -383,14 +383,29 @@ fn channels_an_input_lacks_are_refused() {
 #[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
 fn two_devices_of_one_name_can_be_told_apart() {
     lmix_tools_core::start_engine().unwrap();
-    let _twins = [
-        Device::new("null-left", "Twin", LOUDSPEAKER, "FL FR"),
-        Device::new("null-right", "Twin", LOUDSPEAKER, "FL FR"),
-    ];
 
-    let names = devices::names(devices::Way::Output);
-    assert_eq!(names.iter().filter(|name| *name == "Twin").count(), 1);
-    let nodes = ["null-left", "null-right"];
-    let by_node = names.iter().filter(|name| nodes.contains(&name.as_str()));
-    assert_eq!(by_node.count(), 1, "{names:?}");
+    // Whichever was there first.
+    for nodes in [["null-a", "null-z"], ["null-z", "null-a"]] {
+        let _twins = nodes.map(|node| Device::new(node, "Twin", LOUDSPEAKER, "FL FR"));
+
+        let names = devices::names(devices::Way::Output);
+        assert_eq!(names.len(), 3, "{names:?}");
+        let opened = names.iter().map(|name| {
+            let output = devices::output(name, OnLoss::End).unwrap();
+            output.property::<String>("device")
+        });
+        let mut opened: Vec<_> = opened.collect();
+        opened.sort();
+        assert_eq!(opened, ["null-a", "null-output", "null-z"], "{names:?}");
+
+        let played = devices::names(devices::Way::Input).into_iter();
+        let played = played.filter(|name| name != INPUT).map(|name| {
+            let input = devices::input(Some(&name), None).unwrap();
+            input.element.property::<String>("device")
+        });
+        let mut played: Vec<_> = played.collect();
+        played.sort();
+        let monitors = ["null-a", "null-output", "null-z"].map(|node| format!("{node}.monitor"));
+        assert_eq!(played, monitors);
+    }
 }

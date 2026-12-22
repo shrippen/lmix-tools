@@ -63,6 +63,8 @@ pub struct Input {
     pub order: Vec<usize>,
 }
 
+/// Sorted: PipeWire and its PulseAudio side list them in their own order,
+/// and `names` and `find` must agree on which of two comes first.
 fn list(way: Way) -> Vec<gst::Device> {
     let class = match way {
         Way::Input => "Audio/Source",
@@ -75,19 +77,21 @@ fn list(way: Way) -> Vec<gst::Device> {
     let devices = monitor.devices().into_iter();
     monitor.stop();
     // NDI and OMT sources give sound too, but are no part of this machine.
-    devices
+    let mut devices: Vec<_> = devices
         .filter(|device| !device.has_classes("Network"))
-        .collect()
+        .collect();
+    devices.sort_by_cached_key(both_names);
+    devices
 }
 
-/// Each once, though PipeWire and its PulseAudio side both list them, and
-/// sorted, as the two list them in their own order. The second of two with
-/// one name goes by its `node.name`.
+fn both_names(device: &gst::Device) -> (String, Option<String>) {
+    (device.display_name().to_string(), node_name(device))
+}
+
+/// Each once, though PipeWire and its PulseAudio side both list them. The
+/// second of two with one name goes by its `node.name`.
 pub fn names(way: Way) -> Vec<String> {
-    let devices = list(way).into_iter();
-    let named = devices.map(|device| (device.display_name().to_string(), node_name(&device)));
-    let mut devices: Vec<_> = named.collect();
-    devices.sort();
+    let mut devices: Vec<_> = list(way).iter().map(both_names).collect();
     devices.dedup();
 
     let mut names = Vec::new();
