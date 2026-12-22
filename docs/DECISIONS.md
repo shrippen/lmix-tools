@@ -23,3 +23,27 @@ Patterns spielt dafür auch ein Video in Schleife. Tally, PTZ, Delay und
 Graphics sind Aufgaben von lmix (Graphics über eine zweite
 lmix-Instanz). Support Bundle vorerst nicht. Einzelheiten:
 `LASTENHEFT.md` §3.12–3.14, §5, T-E.6.
+
+## 2026-12-22: OMT über die offizielle Bibliothek
+
+Kontext: `omtsrc` und `omtsink` (T-E.3) brauchen das OMT-Protokoll und den
+Codec VMX.
+
+Optionen: `libomt` (C-Schnittstelle, offiziell, MIT, aus .NET vorab
+übersetzt), das Protokoll selbst in Rust, ein Rust-Crate der Community.
+
+Umsetzung: `libomt`, zur Laufzeit geladen. Es ist dieselbe Umsetzung, die
+vMix spricht, und ohne sie laufen Plugin und Werkzeuge weiter. Fertige
+Linux-Dateien gibt es nicht; `scripts/build-libomt.sh` baut festgelegte
+Fassungen aus den offiziellen Repos. Zum Bauen braucht es das .NET-10-SDK,
+zum Laufen nichts von .NET.
+
+Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
+
+- Ohne laufenden Avahi-Dienst bricht es den ganzen Prozess ab. Das Plugin
+  fragt vorher und meldet stattdessen einen Fehler.
+- Es braucht IPv6-Sockets, auch für IPv4.
+- Es schreibt von sich aus je Prozess eine Logdatei nach `~/.OMT/logs`; das
+  Plugin leitet das Log nach GStreamer (`GST_DEBUG=omt:4`).
+- Quellen lassen sich nicht nach Halbbildern fragen; Interlaced gilt als
+  „oberes Halbbild zuerst“.

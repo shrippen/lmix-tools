@@ -1,11 +1,24 @@
 //! GStreamer plugin for Open Media Transport (OMT). lmix-tools and lmix
 //! load it at runtime (LASTENHEFT §6.3); neither links it.
+//!
+//! `omtsrc` receives a source, `omtsink` sends one, and the device provider
+//! lists the sources on the network. All three need libomt at runtime.
+
+mod formats;
+mod omt;
+mod omtsink;
+mod omtsrc;
+mod provider;
+mod quality;
+mod timeline;
 
 use gstreamer as gst;
 use gstreamer::glib;
 
-fn plugin_init(_plugin: &gst::Plugin) -> Result<(), glib::BoolError> {
-    Ok(())
+fn plugin_init(plugin: &gst::Plugin) -> Result<(), glib::BoolError> {
+    omtsrc::register(plugin)?;
+    omtsink::register(plugin)?;
+    provider::register(plugin)
 }
 
 gst::plugin_define!(

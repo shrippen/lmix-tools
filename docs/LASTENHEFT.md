@@ -11,11 +11,12 @@ zur Entscheidung, nicht stillschweigend.
 Dieses Dokument beschreibt **was** die Werkzeuge können müssen, nicht **wie**.
 
 **Leitlinie**: Unter Linux gibt es für NDI nur das SDK, den Discovery
-Server und Kommandozeilenwerkzeuge (Ton-Brücke, Aufnahme); für OMT nur die
-Bibliotheken aus Quellcode. Es fehlt jede Oberfläche: kein Monitor, kein
-Testbild, kein Bildschirm-Sender, keine virtuelle Kamera, keine
-Netzübersicht, kein OMT-Betrachter auf irgendeinem System (Recherche
-2026-10-28, `LASTENHEFT-QUELLEN.md`). lmix tools schließt diese Lücke.
+Server und Kommandozeilenwerkzeuge (Ton-Brücke, Aufnahme); für OMT vom
+Hersteller nur die Bibliotheken aus Quellcode, von der Community seit 2026
+Monitor, Testbild und Discovery-Server (nur OMT). Es fehlen: Oberflächen für
+NDI, ein Bildschirm-Sender, eine virtuelle Kamera, eine Netzübersicht und
+Werkzeuge für beide Protokolle zugleich (Recherche 2026-10-28, OMT
+2026-12-22, `LASTENHEFT-QUELLEN.md`). lmix tools schließt diese Lücke.
 Die NDI Tools sind die Vorlage, kein Zwang: wo Linux etwas besser kann
 (PipeWire, Portale, systemd), nutzt lmix tools das, und jede Abweichung steht
 hier mit Grund.
@@ -342,7 +343,7 @@ anderen Geräten weiter: ohne Installation, über VPN und andere Netze
 
 | # | Frage | Vorschlag |
 |---|---|---|
-| T-E.9 | NDI im Original aufnehmen (TRC.1), NDI HX senden (TSC.6) und NDI in 16 Bit empfangen (TMO.6): `ndisrc`/`ndisink` können das mit dem freien NDI-SDK nicht; das Advanced SDK hat eigene Lizenzbedingungen. Vor T2 zu entscheiden | Für NDI einschränken (Aufnahme neu kodiert, kein HX-Senden, kein HDR); OMT kann alles außer HX |
+| T-E.9 | NDI im Original aufnehmen (TRC.1), NDI HX senden (TSC.6) und NDI in 16 Bit empfangen (TMO.6) und senden (TTP.5): `ndisrc`/`ndisink` können es heute nicht. Den Originalstrom gibt nur das Advanced SDK heraus, mit eigenen Lizenzbedingungen; HX-Senden und 16 Bit fehlen den Elementen selbst. Vor T2 zu entscheiden: einschränken, die Elemente erweitern oder das Advanced SDK nehmen | Für NDI einschränken (Aufnahme neu kodiert, kein HX-Senden, kein HDR); OMT kann alles außer HX |
 
 ### 6.3 Gemeinsamer Code mit lmix und Programme (T-E.8)
 

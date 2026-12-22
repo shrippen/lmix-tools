@@ -13,7 +13,8 @@ NDI Tools 6.3.2 (2026-04-13). **(lmix)** = ohne Vorbild.
 | GStreamer `ndisrc`/`ndisink` (lädt das SDK zur Laufzeit) | <https://docs.rs/crate/gst-plugin-ndi/> |
 | OBS-Plugin DistroAV (Linux als Flatpak/apt) | <https://github.com/DistroAV/DistroAV> |
 | FFmpeg ohne NDI seit 2019 | <https://ffmpeg.org/pipermail/ffmpeg-devel/2019-March/240883.html> |
-| OMT: Linux nur aus Quellcode, kein Betrachter | <https://github.com/openmediatransport> · `libomt` · `omtplugin` |
+| OMT: Linux vom Hersteller nur aus Quellcode | <https://github.com/openmediatransport> · `libomt` · `omtplugin` |
+| OMT Community Tools (Windows, macOS, Linux): Studio Monitor, Test Patterns, Discovery Server | <https://github.com/MikanseiLaboratory/omt-community-tools> |
 
 ## Werkzeuge
 

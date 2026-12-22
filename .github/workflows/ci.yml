@@ -4,7 +4,8 @@
 # pull requests on GitHub, so everything runs on push, on every path.
 #
 # core: Ubuntu 24.04 (GStreamer 1.24, as lmix's engine): structure limits,
-# format, lints and tests of everything without Qt.
+# format, lints and tests of everything without Qt; then OMT through the
+# official library, built from its source.
 # ui: Arch, for the Qt 6 of the development machine: the window, offscreen.
 #
 # Stays local: everything with an NDI runtime (proprietary, never fetched
@@ -56,7 +57,8 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates \
             build-essential pkg-config python3-pip python3-venv \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            clang dotnet-sdk-10.0 zlib1g-dev avahi-daemon dbus
           pip install -q --break-system-packages --ignore-installed packaging pipx
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c rustfmt -c clippy
 
@@ -67,6 +69,15 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$HOME/.cargo/env"
           scripts/check.sh core
+
+      # OMT finds its sources through Avahi, which a container does not run.
+      - name: OMT
+        run: |
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+          avahi-daemon --daemonize --no-rlimits
+          . "$HOME/.cargo/env"
+          scripts/check.sh omt
 
   ui:
     timeout-minutes: 45

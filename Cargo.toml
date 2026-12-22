@@ -19,3 +19,7 @@ publish = false
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 gstreamer = { version = "0.25", features = ["v1_24"] }
+gstreamer-app = { version = "0.25", features = ["v1_24"] }
+gstreamer-audio = { version = "0.25", features = ["v1_24"] }
+gstreamer-base = { version = "0.25", features = ["v1_24"] }
+gstreamer-video = { version = "0.25", features = ["v1_24"] }

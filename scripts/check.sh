@@ -3,6 +3,9 @@
 #
 #   scripts/check.sh core   structure limits; format, lints and tests of
 #                           everything without Qt
+#   scripts/check.sh omt    omtsink to omtsrc through the real libomt; needs
+#                           Avahi and IPv6, and what build-libomt.sh needs
+#                           unless OMT_LIBRARY_PATH names a built one
 #   scripts/check.sh ui     lints and tests of the window (needs Qt 6)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,6 +19,14 @@ core() {
     cargo test --locked
 }
 
+omt() {
+    local folder=${OMT_LIBRARY_PATH:-$PWD/target/omt}
+    if [ ! -e "$folder/libomt.so" ]; then
+        scripts/build-libomt.sh "$folder"
+    fi
+    OMT_LIBRARY_PATH=$folder cargo test --locked -p gst-omt --test loop -- --ignored
+}
+
 ui() {
     cargo clippy --locked -p lmix-tools --all-targets -- -D warnings
     cargo test --locked -p lmix-tools
@@ -23,6 +34,7 @@ ui() {
 
 case "${1:-}" in
     core) core ;;
+    omt) omt ;;
     ui) ui ;;
-    *) echo "usage: scripts/check.sh core|ui" >&2; exit 2 ;;
+    *) echo "usage: scripts/check.sh core|omt|ui" >&2; exit 2 ;;
 esac
