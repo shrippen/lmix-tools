@@ -53,7 +53,7 @@ fn senders(ports: RangeInclusive<u16>) -> Finding {
             remedy: Some(format!(
                 "Stop a program that holds one; \"ss -ltnp\" names them ({first}-{last})."
             )),
-            stops: Stops::Omt,
+            stops: Stops::Sending,
         };
     }
     if taken > 0 {
@@ -80,10 +80,11 @@ fn in_use<T>(bound: Result<T>) -> bool {
     bound.is_err_and(|error| error.kind() == ErrorKind::AddrInUse)
 }
 
-/// Is an mDNS responder running? Whether Avahi answers is OMT's own check.
+/// Does anybody hold the port of mDNS? Whether Avahi answers is OMT's own
+/// check.
 pub fn responder() -> Finding {
     if in_use(UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MDNS))) {
-        return Finding::Ok(format!("mDNS: a responder runs on {MDNS}/udp"));
+        return Finding::Ok(format!("mDNS: {MDNS}/udp is in use"));
     }
     Finding::Note(format!(
         "mDNS: nothing listens on {MDNS}/udp; OMT needs Avahi there"
@@ -113,10 +114,28 @@ mod tests {
     }
 
     #[test]
+    fn a_held_mdns_port_is_only_in_use() {
+        // Fails where a responder holds it already, which is as good.
+        let _socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MDNS));
+
+        let found = responder();
+
+        assert_eq!(found, Finding::Ok("mDNS: 5353/udp is in use".to_owned()));
+    }
+
+    #[test]
     fn a_range_without_a_free_port_is_a_problem() {
         let (_listener, port) = hold(Ipv4Addr::LOCALHOST.into()).unwrap();
 
-        assert!(matches!(senders(port..=port), Finding::Problem { .. }));
+        let full = senders(port..=port);
+        let sending = matches!(
+            full,
+            Finding::Problem {
+                stops: Stops::Sending,
+                ..
+            }
+        );
+        assert!(sending, "{full:?}");
         // Its neighbour may be anybody's, so only "not all taken" is sure.
         let wider = port - 3..=port;
         assert!(matches!(senders(wider), Finding::Note(_)));

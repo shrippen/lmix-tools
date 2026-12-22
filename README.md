@@ -24,7 +24,8 @@ every NDI and OMT program):
 
 Is this machine ready? Checks runtime, libraries, network, ports and firewall,
 says how to fix each problem and changes nothing. Exit code 1 if OMT cannot be
-used:
+used at all (library, Avahi, IPv6, network, mDNS); closed or taken sender ports
+are reported, but receiving works:
 
     lmix-toolsd doctor
 

@@ -2,7 +2,7 @@ use lmix_tools_core::doctor::{self, Finding, Stops};
 use std::error::Error;
 use std::process::ExitCode;
 
-/// Fails only when OMT, the protocol without a licence, cannot be used.
+/// Fails only when OMT, the protocol without a licence, cannot be used at all.
 pub fn run() -> Result<ExitCode, Box<dyn Error>> {
     lmix_tools_core::start_engine()?;
     let findings = doctor::examine();
@@ -59,6 +59,7 @@ mod tests {
 
         assert!(stops_omt(&problem(Stops::Omt)));
         assert!(!stops_omt(&problem(Stops::Ndi)));
+        assert!(!stops_omt(&problem(Stops::Sending)));
         assert!(!stops_omt(&Finding::Note(String::new())));
     }
 }

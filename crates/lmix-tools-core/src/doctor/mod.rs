@@ -5,14 +5,14 @@
 //!  examine ─┬─ Protocol::check     runtime, plugins, libomt, Avahi
 //!           ├─ interfaces.rs       getifaddrs, multicast, IPv6
 //!           ├─ ports.rs            who holds the ports, by binding them
-//!           └─ firewall.rs         firewalld, ufw
+//!           └─ firewall/           firewalld, ufw
 //! ```
 
 mod firewall;
 mod interfaces;
 mod ports;
 
-use lmix_netsource::Protocol;
+use lmix_netsource::{servers, Protocol};
 
 /// One line of the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,12 +28,15 @@ pub enum Finding {
     },
 }
 
-/// What a problem keeps from working.
+/// What a problem keeps from working. Example: a firewall that keeps
+/// other machines from the sender ports stops `Sending`; receiving works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stops {
     /// NDI alone; OMT goes on.
     Ndi,
-    /// OMT, which needs no licence, or both.
+    /// Other machines cannot receive this one's OMT sources.
+    Sending,
+    /// OMT, which needs no licence: it cannot be used at all.
     Omt,
 }
 
@@ -45,7 +48,7 @@ pub fn examine() -> Vec<Finding> {
     let mut findings: Vec<_> = Protocol::ALL.into_iter().map(protocol).collect();
     let interfaces = interfaces::list();
     findings.push(ports::responder());
-    findings.extend(interfaces::examine(&interfaces));
+    findings.extend(interfaces::examine(&interfaces, discovery()));
     findings.extend(ports);
 
     let names: Vec<_> = interfaces
@@ -55,6 +58,14 @@ pub fn examine() -> Vec<Finding> {
         .collect();
     findings.extend(firewall::examine(&names));
     findings
+}
+
+/// A settings file that cannot be read names no server.
+fn discovery() -> interfaces::Discovery {
+    match servers::get(Protocol::Omt) {
+        Ok(servers) if !servers.is_empty() => interfaces::Discovery::Server,
+        _ => interfaces::Discovery::Mdns,
+    }
 }
 
 fn protocol(protocol: Protocol) -> Finding {
