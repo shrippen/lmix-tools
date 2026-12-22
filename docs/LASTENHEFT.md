@@ -127,10 +127,11 @@ Remote), **X** ausgeschlossen (§5). **MS**: Meilenstein (§7). Stand: alle –
 | TGM.2 | Discovery: mDNS und Discovery-Server je Protokoll, mehrere Server; Einstellung je Rechner, gemeinsam für alle Werkzeuge | M | T1 |
 | TGM.3 | Fehlt die NDI-Laufzeit, sagt jedes Werkzeug das mit Weg zur Installation; OMT und alles andere laufen weiter | M | T1 |
 | TGM.4 | Jedes Werkzeug auch ohne Oberfläche: Kommandozeile und Dienst (systemd-Unit), gleiche Optionen wie in der Oberfläche **(lmix)** | M | T1 |
-| TGM.5 | API (HTTP/WS) für alles, was die Oberfläche kann; Companion-tauglich (API.9) **(lmix)** | S | T2 |
+| TGM.5 | API (HTTP/WS) für alles, was die Oberfläche kann; Companion-tauglich (API.9); Zugriffsschutz nach TGM.9 **(lmix)** | S | T2 |
 | TGM.6 | Ein Werkzeug kann mehrfach laufen (zwei Monitore, drei Test Patterns), jedes mit eigenem Namen und eigener Einstellung | M | T1 |
 | TGM.7 | Oberfläche aus Kante, de/en (NFA.11), Demo-Modus mit Demodaten für Screenshots (nur intern) | M | T1 |
 | TGM.8 | Aus lmix heraus: Rechtsklick auf eine NDI/OMT-Quelle → „Open in Monitor“, „Analyze“ **(lmix)** | K | T2 |
+| TGM.9 | Zugriffsschutz für API und Browser-Seiten: Voreinstellung nur Loopback (127.0.0.1, ::1); Freigabe ins LAN erst nach Einschalten und nur mit Passwort oder Token, nie ohne; Token widerrufbar. Gilt für lesende und steuernde Zugriffe; eine fremde Webseite im Browser darf die API nicht bedienen (Herkunft prüfen). Der Web Viewer folgt TWV.5 (NFA.12) **(lmix)** | M | T2 |
 
 ### 3.2 Monitor (TMO)
 
@@ -146,7 +147,7 @@ Remote), **X** ausgeschlossen (§5). **MS**: Meilenstein (§7). Stand: alle –
 | TMO.8 | PTZ: Schwenken, Neigen, Zoom, Fokus, Presets; Gamepad/Joystick über evdev (PER.2) | S | T2 |
 | TMO.9 | Aufnahme der gezeigten Quelle (über TRC) | S | T2 |
 | TMO.10 | Als Empfänger im Netz anmelden; Discovery kann die Quelle umstellen (TDI.4) | S | T2 |
-| TMO.11 | Fernbedienung über Browser (Quelle wechseln, Hilfen), Link als QR-Code | K | T2 |
+| TMO.11 | Fernbedienung über Browser (Quelle wechseln, Hilfen), Link als QR-Code; Zugriffsschutz nach TGM.9, der QR-Link trägt ein Token | K | T2 |
 | TMO.12 | Kiosk: startet beim Hochfahren ohne Desktop (DRM/KMS) mit fester Quelle, Rückfallbild bei Ausfall; tauglich für Raspberry Pi 5 **(lmix)** | S | T2 |
 | TMO.13 | Werte der Quelle einblenden: Format, Bildrate, Datenrate, Aussetzer **(lmix)** | S | T1 |
 | TMO.14 | Multiview: mehrere Quellen in einem Monitor, Raster 1, 2×2, 3×3, 4×4 oder frei; je Kachel Quelle wählbar, Ton von einer gewählten Kachel **(lmix)** | S | T2 |

@@ -20,7 +20,7 @@ NDI Tools 6.3.2 (2026-04-13). **(lmix)** = ohne Vorbild.
 | ID | Quelle |
 |---|---|
 | TGM.1–2 | using-ndi/ndi-tools/ndi-tools-for-windows/studio-monitor (Quellenwahl) · using-ndi/utilities/discovery-service · OMT: `OMTDiscoveryServer`, `libomt.h` (DNS-SD) |
-| TGM.3–8 | (lmix) |
+| TGM.3–9 | (lmix) |
 | TMO.1–11 | using-ndi/ndi-tools/ndi-tools-for-windows/studio-monitor · ndi-tools-for-mac/video-monitor · using-ndi/ndi-tools/release-notes (HDR 6.0, Deinterlace 6.2.1, Empfänger-Anmeldung 6.2) |
 | TMO.12–13 | (lmix); Kiosk-Bedarf vgl. github.com/lplassman/NDI-Monitor |
 | TTP.1–5 | using-ndi/ndi-tools/ndi-tools-for-windows/test-patterns; Muster selbst gestaltet (TCR.3) |
