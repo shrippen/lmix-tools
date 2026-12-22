@@ -75,3 +75,5 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
   denn das Bild soll weiterlaufen, ebenso `audio play` ohne `--output`. Endet der Tondienst selbst,
   verbindet sich der Monitor neu (rund 2 s ohne Bild) und nimmt den bevorzugten Ausgang des Systems,
   wenn der gewählte nicht aufgeht; zum gewählten zurück geht es mit der nächsten Verbindung.
+  Bekannte Grenze: Fehlt PipeWire dann noch ganz, bleibt der Ton bis dahin weg, ohne Hinweis im
+  Fenster.
