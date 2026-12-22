@@ -1,4 +1,4 @@
-use super::announce::{announce, Claim, Refusal};
+use super::announce::{announce, look_out, Claim, Refusal};
 use super::ffi::{self, Handle, Library, MediaFrame};
 use super::{Alpha, Matrix, Picture, Scan, Tally};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -39,6 +39,7 @@ impl Sender {
     pub fn new(name: &str, quality: i32) -> Result<Self, Refusal> {
         let library = ffi::library().map_err(|_| Refusal::NoSender)?;
         let claim = Claim::new(name)?;
+        look_out(name, || super::sources().unwrap_or_default())?;
         let name = CString::new(name).map_err(|_| Refusal::NoSender)?;
 
         announce(|| {

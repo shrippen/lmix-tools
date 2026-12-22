@@ -298,14 +298,17 @@ impl OmtSrc {
             .media
             .list()
             .iter()
-            .map(|media| stream::spawn(&self.obj(), session.clone(), *media))
-            .collect::<Result<_, _>>()
+            .map(|media| stream::spawn(&self.obj(), &session, *media))
+            .collect::<Result<Vec<_>, _>>()
             .map_err(|error| {
                 session.stop();
                 gst::error_msg!(gst::ResourceError::Failed, ("No thread: {error}"))
             })?;
 
-        *self.running.lock().unwrap() = Some(Running { session, threads });
+        *self.running.lock().unwrap() = Some(Running {
+            session,
+            threads: threads.into_iter().flatten().collect(),
+        });
         Ok(())
     }
 
@@ -330,7 +333,7 @@ impl OmtSrc {
         let count = |media| {
             session
                 .as_ref()
-                .map_or(Statistics::default(), |s| s.receiver.statistics(media))
+                .map_or(Statistics::default(), |s| s.statistics(media))
         };
         let (video, audio) = (count(Media::Video), count(Media::Audio));
         let tally = session

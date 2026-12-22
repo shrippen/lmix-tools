@@ -1,7 +1,14 @@
-//! The threads of `omtsrc`: one for picture, one for sound.
+//! The threads of `omtsrc`, two each for picture and sound:
+//!
+//! ```text
+//!  libomt ─► Intake ─► Line ─► Stream ─► pad
+//!            copies, gives     makes the pad,
+//!            the time          waits for the sink
+//! ```
 
+use super::line::Line;
 use crate::formats;
-use crate::omt::{Audio, Media, Received, Receiver, Video, TICK_NS};
+use crate::omt::{Audio, Media, Received, Receiver, Statistics, Video, TICK_NS};
 use crate::timeline::{Flow, Timeline};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -17,11 +24,22 @@ use std::time::Duration;
 /// How long a thread waits for a frame before it looks whether to stop.
 const PATIENCE: Duration = Duration::from_millis(100);
 
+/// How much longer than its latency a frame may wait for the sink.
+const RESERVE: Duration = Duration::from_millis(200);
+
+/// A frame on its way, with its time already.
+struct Item {
+    format: Format,
+    buffer: gst::Buffer,
+}
+
 /// One connection, shared by the element and its threads.
 pub struct Session {
     pub receiver: Receiver,
     timeline: Mutex<Timeline>,
     latency: gst::ClockTime,
+    video: Line<Item>,
+    audio: Line<Item>,
     /// Tells players that picture and sound belong together.
     group: gst::GroupId,
     playing: AtomicBool,
@@ -30,8 +48,11 @@ pub struct Session {
 
 impl Session {
     pub fn new(receiver: Receiver, latency: gst::ClockTime) -> Self {
+        let limit = Duration::from(latency) + RESERVE;
         Self {
             receiver,
+            video: Line::new(limit),
+            audio: Line::new(limit),
             timeline: Mutex::new(Timeline::new(latency.nseconds() as i64)),
             latency,
             group: gst::GroupId::next(),
@@ -46,6 +67,20 @@ impl Session {
             *self.timeline.lock().unwrap() = Timeline::new(self.latency.nseconds() as i64);
         }
         self.playing.store(playing, Ordering::SeqCst);
+    }
+
+    fn line(&self, media: Media) -> &Line<Item> {
+        match media {
+            Media::Video => &self.video,
+            Media::Audio => &self.audio,
+        }
+    }
+
+    /// As libomt counts, and what waited too long for the sink.
+    pub fn statistics(&self, media: Media) -> Statistics {
+        let mut statistics = self.receiver.statistics(media);
+        statistics.dropped += self.line(media).dropped();
+        statistics
     }
 
     pub fn stop(&self) {
@@ -63,21 +98,30 @@ impl Session {
 
 pub fn spawn(
     element: &super::OmtSrc,
-    session: Arc<Session>,
+    session: &Arc<Session>,
     media: Media,
-) -> io::Result<JoinHandle<()>> {
+) -> io::Result<[JoinHandle<()>; 2]> {
+    let mut intake = Intake {
+        element: element.downgrade(),
+        session: session.clone(),
+        media,
+        waiting: true,
+    };
     let mut stream = Stream {
         element: element.downgrade(),
-        session,
+        session: session.clone(),
         media,
         pad: None,
         format: None,
-        waiting: true,
     };
 
-    std::thread::Builder::new()
-        .name(format!("omtsrc-{}", name(media)))
-        .spawn(move || while stream.step().is_ok() {})
+    let thread = |part: &str| {
+        let name = format!("omtsrc-{}-{part}", name(media));
+        std::thread::Builder::new().name(name)
+    };
+    let intake = thread("in").spawn(move || while intake.step().is_ok() {})?;
+    let stream = thread("out").spawn(move || while stream.step().is_ok() {})?;
+    Ok([intake, stream])
 }
 
 fn name(media: Media) -> &'static str {
@@ -109,23 +153,21 @@ impl Format {
     }
 }
 
-struct Stream {
+/// The thread's work is over.
+struct Done;
+
+/// Takes the frames from libomt.
+struct Intake {
     element: gst::glib::WeakRef<super::OmtSrc>,
     session: Arc<Session>,
     media: Media,
-    /// There from the first frame on.
-    pad: Option<gst::Pad>,
-    format: Option<Format>,
     /// The last wait for a frame was in vain: the next may be the first of
     /// a new connection.
     waiting: bool,
 }
 
-/// The thread's work is over.
-struct Done;
-
-impl Stream {
-    /// Waits for one frame and passes it on.
+impl Intake {
+    /// Waits for one frame, gives it its time and puts it in the line.
     fn step(&mut self) -> Result<(), Done> {
         if self.session.is_stopped() {
             return Err(Done);
@@ -162,10 +204,8 @@ impl Stream {
                 buffer.set_flags(gst::BufferFlags::DISCONT);
             }
         }
-
-        let pad = self.pad(&element)?;
-        self.announce(&pad, format);
-        self.push(&element, &pad, buffer)
+        session.line(self.media).push(Item { format, buffer });
+        Ok(())
     }
 
     /// libomt tells a new connection the tally only with a picture in it; a
@@ -175,6 +215,32 @@ impl Stream {
             self.session.receiver.send_tally();
         }
         self.waiting = !received;
+    }
+}
+
+/// Passes the frames on.
+struct Stream {
+    element: gst::glib::WeakRef<super::OmtSrc>,
+    session: Arc<Session>,
+    media: Media,
+    /// There from the first frame on.
+    pad: Option<gst::Pad>,
+    format: Option<Format>,
+}
+
+impl Stream {
+    fn step(&mut self) -> Result<(), Done> {
+        if self.session.is_stopped() {
+            return Err(Done);
+        }
+        let Some(item) = self.session.line(self.media).pop(PATIENCE) else {
+            return Ok(());
+        };
+        let element = self.element.upgrade().ok_or(Done)?;
+
+        let pad = self.pad(&element)?;
+        self.announce(&pad, item.format);
+        self.push(&element, &pad, item.buffer)
     }
 
     /// The pad, made with the first frame.

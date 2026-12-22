@@ -9,17 +9,18 @@ const STEP_NS: i64 = 2_000_000;
 const WINDOW_NS: i64 = 2_000_000_000;
 /// Further off than any network delay: the sender started over.
 const RESTART_NS: i64 = 1_000_000_000;
-/// Picture and sound closer than this count the same time; coding one of
-/// them does not take longer.
-const TOGETHER_NS: i64 = 500_000_000;
+/// Later than the latency, or this much: too late. Below it the small steps
+/// are quick enough.
+const LATE_NS: i64 = 10_000_000;
 
 /// Maps the sender's timestamps to running time.
 ///
 /// Picture and sound share a clock, so they stay in sync. A sender that
-/// counts each from its own first frame gets one for each.
+/// counts each from its own first frame gets one for each: whichever stream
+/// does not fit the other's clock, from the start or for a whole window.
 pub struct Timeline {
     /// How late a frame may come, in nanoseconds.
-    latency: i64,
+    limit: i64,
     clocks: [Option<Clock>; 2],
     /// Of picture and sound.
     streams: [Option<Stream>; 2],
@@ -36,33 +37,32 @@ pub struct Timeline {
 /// ```
 struct Clock {
     offset: i64,
-    window_start: i64,
-    /// The smallest lateness in this window.
-    least_late: i64,
-    /// Counts the jumps of `offset`.
-    jumps: u32,
+    window: Window,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 struct Stream {
     /// Index in `clocks`.
     clock: usize,
-    /// The clock's jumps this stream knows of.
-    jumps: u32,
+    window: Window,
+}
+
+/// The smallest lateness within `WINDOW_NS`: what is no jitter.
+struct Window {
+    start: i64,
+    least_late: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Flow {
     Continuous,
-    /// The first frame of a stream, of a sender that started over, or after
-    /// a jump.
+    /// The first frame of a stream, or the first on another clock.
     Fresh,
 }
 
 impl Timeline {
     pub fn new(latency: i64) -> Self {
         Self {
-            latency,
+            limit: latency.max(LATE_NS),
             clocks: [None, None],
             streams: [None, None],
         }
@@ -75,68 +75,87 @@ impl Timeline {
             Media::Audio => (1, 0),
         };
         let delay = arrival.saturating_sub(timestamp);
-        let before = self.streams[own];
-        let fits = |stream: Option<Stream>, limit: i64| {
-            let index = stream?.clock;
-            let clock = self.clocks[index].as_ref()?;
-            ((delay - clock.offset).abs() < limit).then_some(index)
-        };
 
-        let index = fits(before, RESTART_NS)
-            .or_else(|| fits(self.streams[other], TOGETHER_NS))
-            // The slot the other stream does not use.
-            .unwrap_or_else(|| {
-                let free = self.streams[other].map_or(0, |other| 1 - other.clock);
-                self.clocks[free] = Some(Clock::start(delay, arrival, before));
-                free
-            });
-        let clock = self.clocks[index].as_mut().expect("found or just made");
-        clock.follow(delay, arrival, self.latency);
-
-        let now = Stream {
-            clock: index,
-            jumps: clock.jumps,
-        };
-        self.streams[own] = Some(now);
-        let flow = match before == Some(now) {
+        let flow = match self.keeps(own, delay, arrival) {
             true => Flow::Continuous,
-            false => Flow::Fresh,
+            false => {
+                let clock = self.choose(other, delay, arrival);
+                let window = Window::new(arrival);
+                self.streams[own] = Some(Stream { clock, window });
+                Flow::Fresh
+            }
         };
+
+        let index = self.streams[own].as_ref().map_or(0, |stream| stream.clock);
+        let clock = self.clocks[index].as_mut().expect("a stream has one");
+        clock.follow(delay, arrival);
         (timestamp + clock.offset, flow)
+    }
+
+    /// Does the stream still fit its clock? Not if the sender started over,
+    /// nor if every frame of a window came too late: a sink would drop them
+    /// all until the small steps were through.
+    fn keeps(&mut self, own: usize, delay: i64, arrival: i64) -> bool {
+        let Some(stream) = self.streams[own].as_mut() else {
+            return false;
+        };
+        let Some(clock) = &self.clocks[stream.clock] else {
+            return false;
+        };
+        let late = delay - clock.offset;
+        let least = stream.window.add(late, arrival);
+        late.abs() < RESTART_NS && least.is_none_or(|least| least <= self.limit)
+    }
+
+    /// The other stream's clock if it fits, else a new one in the slot that
+    /// the other does not use.
+    fn choose(&mut self, other: usize, delay: i64, arrival: i64) -> usize {
+        let theirs = self.streams[other].as_ref().map(|stream| stream.clock);
+        if let Some(index) = theirs {
+            let clock = self.clocks[index].as_ref();
+            if clock.is_some_and(|clock| (delay - clock.offset).abs() <= self.limit) {
+                return index;
+            }
+        }
+
+        let free = theirs.map_or(0, |theirs| 1 - theirs);
+        self.clocks[free] = Some(Clock {
+            offset: delay,
+            window: Window::new(arrival),
+        });
+        free
     }
 }
 
 impl Clock {
-    /// `before`: what the stream followed until now, to differ from it.
-    fn start(offset: i64, arrival: i64, before: Option<Stream>) -> Self {
-        Self {
-            offset,
-            window_start: arrival,
-            least_late: i64::MAX,
-            jumps: before.map_or(0, |stream| stream.jumps.wrapping_add(1)),
-        }
-    }
-
-    fn follow(&mut self, delay: i64, arrival: i64, latency: i64) {
+    fn follow(&mut self, delay: i64, arrival: i64) {
         let late = delay - self.offset;
         if late < 0 {
             self.offset += late.max(-STEP_NS);
         }
-        self.least_late = self.least_late.min(late);
+        if let Some(least) = self.window.add(late, arrival) {
+            self.offset += least.clamp(0, STEP_NS);
+        }
+    }
+}
 
-        if arrival - self.window_start < WINDOW_NS {
-            return;
+impl Window {
+    fn new(start: i64) -> Self {
+        Self {
+            start,
+            least_late: i64::MAX,
         }
-        if self.least_late > latency {
-            // The way got longer: a sink would drop every frame until the
-            // small steps were through.
-            self.offset += self.least_late;
-            self.jumps = self.jumps.wrapping_add(1);
-        } else {
-            self.offset += self.least_late.clamp(0, STEP_NS);
+    }
+
+    /// The smallest lateness, once a window is full.
+    fn add(&mut self, late: i64, arrival: i64) -> Option<i64> {
+        self.least_late = self.least_late.min(late);
+        if arrival - self.start < WINDOW_NS {
+            return None;
         }
-        self.window_start = arrival;
-        self.least_late = i64::MAX;
+        let least = self.least_late;
+        *self = Self::new(arrival);
+        Some(least)
     }
 }
 
@@ -218,7 +237,7 @@ mod tests {
     /// from their own first frame.
     #[test]
     fn streams_that_started_apart_run_on_their_own() {
-        for apart in [600 * MS, 3_000 * MS] {
+        for apart in [100 * MS, 200 * MS, 450 * MS, 3_000 * MS] {
             let mut timeline = Timeline::new(LATENCY);
             timeline.map(Media::Video, 0, 0);
 
@@ -231,6 +250,57 @@ mod tests {
                 assert_eq!(sound.0, arrival);
                 assert_eq!(sound.1 == Flow::Fresh, frame == 0);
             }
+        }
+    }
+
+    #[test]
+    fn sound_may_start_first() {
+        for apart in [100 * MS, 450 * MS] {
+            let mut timeline = Timeline::new(LATENCY);
+            timeline.map(Media::Audio, 0, 0);
+
+            for frame in 0..500 {
+                let arrival = apart + frame * FRAME;
+                assert_eq!(timeline.map(Media::Audio, arrival, arrival).0, arrival);
+                assert_eq!(
+                    timeline.map(Media::Video, frame * FRAME, arrival).0,
+                    arrival
+                );
+            }
+        }
+    }
+
+    /// Only its first frame came with the picture's delay: the sound must
+    /// not stay behind for good.
+    #[test]
+    fn a_stream_that_proves_late_leaves_the_common_clock() {
+        const LATE: i64 = 150 * MS;
+        let mut timeline = Timeline::new(LATENCY);
+        timeline.map(Media::Video, 0, 0);
+        timeline.map(Media::Audio, 0, 0);
+
+        for frame in 1..500 {
+            let timestamp = frame * FRAME;
+            let picture = timeline.map(Media::Video, timestamp, timestamp);
+            let sound = timeline.map(Media::Audio, timestamp, timestamp + LATE);
+
+            assert_eq!(picture, (timestamp, Flow::Continuous));
+            if frame > 200 {
+                assert_eq!(sound, (timestamp + LATE, Flow::Continuous));
+            }
+        }
+    }
+
+    #[test]
+    fn without_latency_a_little_lateness_is_no_jump() {
+        let mut timeline = Timeline::new(0);
+        timeline.map(Media::Video, 0, 0);
+
+        for frame in 1..3_000 {
+            let timestamp = frame * FRAME;
+            let arrival = timestamp + timestamp / 10_000 + frame % 7 * MS / 5;
+            let (_, flow) = timeline.map(Media::Video, timestamp, arrival);
+            assert_eq!(flow, Flow::Continuous, "frame {frame}");
         }
     }
 

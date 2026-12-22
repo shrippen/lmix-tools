@@ -7,6 +7,7 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_audio as gst_audio;
 use gstreamer_video as gst_video;
+use std::process::{Command, Stdio};
 use std::sync::Once;
 use std::time::{Duration, Instant};
 
@@ -309,6 +310,78 @@ fn a_name_that_cannot_be_announced_is_an_error() {
     assert!(taken.contains("already"), "{taken}");
     let long = refused(&"ü".repeat(40));
     assert!(long.contains("too long"), "{long}");
+}
+
+const OTHER_PROCESS: &str = "GST_OMT_TEST_OTHER_PROCESS";
+
+/// No test of its own: the second process of the test below.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn other_process() {
+    let Ok(name) = std::env::var(OTHER_PROCESS) else {
+        return;
+    };
+    init();
+    let _sender = Running::start(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
+    // Until the test lets go of the pipe.
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+/// libomt knows the other source from its search, and then says nothing.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_name_of_another_process_is_an_error() {
+    init();
+    let name = format!("Elsewhere-{}", std::process::id());
+    let mut other = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "other_process"])
+        .env(OTHER_PROCESS, &name)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
+    wait_for("the other process's source", || {
+        let devices = provider.devices();
+        devices
+            .iter()
+            .any(|device| device.display_name().contains(&name))
+    });
+
+    let second = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
+    let refused = second.0.set_state(gst::State::Ready).is_err();
+
+    drop(other.stdin.take());
+    other.wait().unwrap();
+    assert!(refused);
+}
+
+/// A sink without a queue holds each frame until its time. libomt's few
+/// places must not fill up meanwhile.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_waiting_sink_loses_nothing() {
+    let sender = Running::start(&format!(
+        "omtsink name=out omt-name=Slow-{} \
+         audiotestsrc is-live=true samplesperbuffer=480 \
+           ! audio/x-raw,format=F32LE,rate=48000,channels=2 ! out.audio",
+        std::process::id()
+    ));
+    let address: String = sender.element("out").property("address");
+    let receiver = Running::start(&format!(
+        "omtsrc name=in media=audio address=\"{address}\" \
+           ! fakesink sync=true async=false processing-deadline=20000000"
+    ));
+
+    let count = |name: &str| {
+        let stats: gst::Structure = receiver.element("in").property("stats");
+        stats.get::<u64>(name).unwrap()
+    };
+    wait_for("sound", || count("audio-frames") > 0);
+    // As every player does when `omtsrc` tells its latency.
+    receiver.0.recalculate_latency().unwrap();
+    // Past the first windows of the clock, where it may jump.
+    wait_for("eight seconds of sound", || count("audio-frames") > 800);
+    assert_eq!(count("audio-dropped"), 0);
 }
 
 #[test]

@@ -10,6 +10,7 @@
 //! it is back.
 
 mod imp;
+mod line;
 mod stream;
 
 use gstreamer as gst;

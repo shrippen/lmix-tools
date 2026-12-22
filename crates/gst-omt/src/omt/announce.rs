@@ -8,19 +8,22 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 /// Bytes of a service name (DNS-SD, RFC 6763): `MACHINE (Name)`.
 const MAX_FULL_NAME: usize = 63;
 /// The line is written before `omt_send_create` returns, but read by
 /// another thread. With a discovery server none comes.
-const PATIENCE: Duration = Duration::from_millis(250);
+const PATIENCE: Duration = Duration::from_secs(1);
+const PAUSE: Duration = Duration::from_millis(50);
 
 /// libomt's log after it asked Avahi (`OMTDiscoveryAvahi`).
 const ANNOUNCED: &str = "RegisterAddress.Success";
-const REFUSED: [&str; 3] = [
+const TAKEN: &str = "Could not add entry to avahi group";
+/// The connection to Avahi is broken, e.g. since that was started anew.
+const REFUSED: [&str; 2] = [
     "Could not create avahi group",
-    "Could not add entry to avahi group",
     "Could not commit new avahi group",
 ];
 
@@ -28,6 +31,8 @@ const REFUSED: [&str; 3] = [
 pub enum Refusal {
     TooLong,
     Taken,
+    /// Avahi does not listen to this process.
+    Refused,
     /// libomt made no sender.
     NoSender,
 }
@@ -40,6 +45,9 @@ impl fmt::Display for Refusal {
                 "the name is too long; with the machine's it may have {MAX_FULL_NAME} bytes"
             ),
             Self::Taken => f.write_str("this machine has a source of that name already"),
+            Self::Refused => f.write_str(
+                "Avahi did not announce it; if Avahi was restarted, start this program anew",
+            ),
             Self::NoSender => f.write_str("no free port, or a kernel without IPv6"),
         }
     }
@@ -49,12 +57,32 @@ static NAMES: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 /// Who waits for Avahi's answer: one sender at a time.
 static WAITING: Mutex<Option<Sender<Result<(), Refusal>>>> = Mutex::new(None);
 
+fn full(name: &str) -> String {
+    format!("{} ({name})", glib::host_name())
+}
+
+/// Another process has the name, and libomt knows it from its search. Then
+/// it would not announce ours, and not say so either. `sources` lists what
+/// it knows; a source that just stopped may stand there a moment longer.
+pub fn look_out(name: &str, sources: impl Fn() -> Vec<String>) -> Result<(), Refusal> {
+    let full = full(name).to_lowercase();
+    let end = Instant::now() + PATIENCE;
+
+    while sources().iter().any(|known| known.to_lowercase() == full) {
+        if Instant::now() > end {
+            return Err(Refusal::Taken);
+        }
+        sleep(PAUSE);
+    }
+    Ok(())
+}
+
 /// A name in use by this process, until it is dropped.
 pub struct Claim(String);
 
 impl Claim {
     pub fn new(name: &str) -> Result<Self, Refusal> {
-        let full = format!("{} ({name})", glib::host_name());
+        let full = full(name);
         if full.len() > MAX_FULL_NAME {
             return Err(Refusal::TooLong);
         }
@@ -96,8 +124,10 @@ pub fn announce<T>(create: impl FnOnce() -> Option<T>) -> Result<T, Refusal> {
 pub fn hear(line: &str) {
     let answer = if line.contains(ANNOUNCED) {
         Ok(())
-    } else if REFUSED.iter().any(|refused| line.contains(refused)) {
+    } else if line.contains(TAKEN) {
         Err(Refusal::Taken)
+    } else if REFUSED.iter().any(|refused| line.contains(refused)) {
+        Err(Refusal::Refused)
     } else {
         return;
     };
@@ -140,6 +170,10 @@ mod tests {
         assert_eq!(
             said("[OMTDiscoveryAvahi],Could not add entry to avahi group"),
             Err(Refusal::Taken)
+        );
+        assert_eq!(
+            said("[OMTDiscoveryAvahi],Could not create avahi group"),
+            Err(Refusal::Refused)
         );
         assert_eq!(announce(|| None::<()>), Err(Refusal::NoSender));
     }
