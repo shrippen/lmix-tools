@@ -72,4 +72,6 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
   nennt das Profil „Pro Audio“, das nur Nummern hat.
 - Verschwindet das Gerät, endet die Ton-Brücke mit einem Fehler, auch wenn sie das vom System
   bevorzugte genommen hat; PipeWire setzte sonst ein anderes Mikrofon ein. Der Monitor zieht um,
-  denn das Bild soll weiterlaufen, ebenso `audio play` ohne `--output`.
+  denn das Bild soll weiterlaufen, ebenso `audio play` ohne `--output`. Endet der Tondienst selbst,
+  verbindet sich der Monitor neu (rund 2 s ohne Bild) und nimmt den bevorzugten Ausgang des Systems,
+  wenn der gewählte nicht aufgeht; zum gewählten zurück geht es mit der nächsten Verbindung.

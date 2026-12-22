@@ -14,6 +14,7 @@ use lmix_tools_core::devices::OnLoss;
 use lmix_tools_core::monitor::{self, Monitor, Speaker};
 use lmix_tools_core::{devices, patterns};
 use std::f32::consts::TAU;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -265,6 +266,51 @@ fn the_monitor_goes_on_without_its_output() {
     drop(output);
 
     monitor.watch(Duration::from_secs(3)).unwrap();
+}
+
+/// PipeWire's PulseAudio side, out of reach until this is dropped.
+struct NoPulse(PathBuf);
+
+impl NoPulse {
+    const AWAY: &str = "away";
+
+    fn hide() -> Self {
+        let folder = std::env::var("XDG_RUNTIME_DIR").unwrap();
+        let socket = PathBuf::from(folder).join("pulse/native");
+        std::fs::rename(&socket, socket.with_extension(Self::AWAY)).unwrap();
+        Self(socket)
+    }
+}
+
+impl Drop for NoPulse {
+    fn drop(&mut self) {
+        std::fs::rename(self.0.with_extension(Self::AWAY), &self.0).unwrap();
+    }
+}
+
+/// PipeWire itself still lists the output then.
+#[test]
+#[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
+fn the_picture_comes_without_the_sound_service() {
+    lmix_tools_core::start_engine().unwrap();
+    let name = unique("Silent");
+    let _tone = patterns::start(&patterns::Settings {
+        name: name.clone(),
+        protocols: vec![Protocol::Omt],
+        ..patterns::Settings::default()
+    })
+    .unwrap();
+    let settings = monitor::Settings {
+        speaker: Speaker::On,
+        output: Some(OUTPUT.to_owned()),
+        ..monitor::Settings::of(source(&name))
+    };
+
+    let _away = NoPulse::hide();
+    let monitor = Monitor::start(&settings, Vec::new()).unwrap();
+
+    monitor.watch(Duration::from_secs(4)).unwrap();
+    assert!(monitor.values().pictures_per_second > 45.0);
 }
 
 /// Channel 1 the quietest, each its own level.
