@@ -25,12 +25,11 @@ const OMT_FILE: &str = "libgstomt.so";
 /// Cargo, or as installed below the same prefix.
 const OMT_FOLDERS: [&str; 2] = [".", "../lib/lmix-tools"];
 
-/// Starts GStreamer, with our OMT plugin, and says which one runs, e.g.
-/// `GStreamer 1.24.2`.
-pub fn start_engine() -> Result<String, gst::glib::Error> {
+/// Starts GStreamer, with our OMT plugin.
+pub fn start_engine() -> Result<(), gst::glib::Error> {
     gst::init()?;
     load_omt();
-    Ok(gst::version_string().to_string())
+    Ok(())
 }
 
 /// Without the plugin everything else goes on; the source list says so.
@@ -80,14 +79,4 @@ fn attach(
     pad.link(&first)
         .map_err(|error| Error::Engine(error.to_string()))?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_engine_starts() {
-        assert!(start_engine().unwrap().starts_with("GStreamer 1."));
-    }
 }

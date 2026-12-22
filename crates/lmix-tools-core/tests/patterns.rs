@@ -149,3 +149,17 @@ fn the_bar_and_the_label_move() {
 
     assert_ne!(label(&samples[0]), label(&samples[9]));
 }
+
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_name_in_use_is_said() {
+    lmix_tools_core::start_engine().unwrap();
+    let settings = settings("Taken");
+    let _first = patterns::start(&settings).unwrap();
+
+    let Err(error) = patterns::start(&settings) else {
+        panic!("two sources of one name");
+    };
+
+    assert!(error.to_string().contains("already"), "{error}");
+}

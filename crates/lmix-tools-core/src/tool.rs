@@ -29,7 +29,9 @@ impl Tool {
             let left = end.saturating_duration_since(Instant::now());
             let left = gst::ClockTime::try_from(left).unwrap_or(gst::ClockTime::MAX);
             let kinds = [gst::MessageType::Error, gst::MessageType::Latency];
-            let Some(message) = bus.timed_pop_filtered(left, &kinds) else {
+            // With no time left, waiting would not even look.
+            let waiting = bus.pop_filtered(&kinds);
+            let Some(message) = waiting.or_else(|| bus.timed_pop_filtered(left, &kinds)) else {
                 return Ok(());
             };
 
@@ -45,5 +47,35 @@ impl Tool {
 impl Drop for Tool {
     fn drop(&mut self) {
         let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trouble_is_seen_without_waiting() {
+        crate::start_engine().unwrap();
+        let pipeline = gst::Pipeline::new();
+        let tool = Tool::start(pipeline.clone()).unwrap();
+        assert!(tool.watch(Duration::ZERO).is_ok());
+
+        gst::element_error!(pipeline, gst::LibraryError::Failed, ("Unplugged"));
+
+        let trouble = tool.watch(Duration::ZERO).unwrap_err().to_string();
+        assert!(trouble.contains("Unplugged"), "{trouble}");
+    }
+
+    #[test]
+    fn a_failed_start_says_why() {
+        crate::start_engine().unwrap();
+        let pipeline = gst::parse::launch("filesrc location=/no/such/file ! fakesink").unwrap();
+
+        let Err(error) = Tool::start(pipeline.downcast().unwrap()) else {
+            panic!("it started");
+        };
+
+        assert!(error.to_string().contains("not found"), "{error}");
     }
 }

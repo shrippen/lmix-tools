@@ -8,8 +8,8 @@ window, `lmix-toolsd` as a service and on the command line.
 Sibling of [lmix](https://github.com/shrippen/lmix), the live mixer and
 show controller; both share the GStreamer elements and parts of the UI.
 
-Status: the OMT elements for GStreamer, the source list, the test patterns
-and the monitor work. Requirements: `docs/LASTENHEFT.md`.
+Status: the OMT elements for GStreamer, the source list, the test patterns,
+the monitor, the audio bridge and `doctor` work. Requirements: `docs/LASTENHEFT.md`.
 
 Build (Rust, GStreamer 1.24 or newer; Qt 6 for the window):
 

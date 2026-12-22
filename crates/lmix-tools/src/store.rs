@@ -6,7 +6,7 @@
 //! ```
 
 use crate::session::{Fullscreen, Net, Options};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::{env, fs, io};
 
@@ -86,10 +86,14 @@ fn read() -> io::Result<Options> {
 }
 
 pub fn save(options: &Options) -> io::Result<()> {
-    let file = file()?;
     let text = serde_yaml_ng::to_string(options).map_err(io::Error::other)?;
+    write(&file()?, &text)
+}
 
+fn write(file: &Path, text: &str) -> io::Result<()> {
     fs::create_dir_all(file.parent().expect("it lies in a folder"))?;
+    // A link stays one; what it points at changes.
+    let file = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
     // Whole or not at all: a second monitor may start right now.
     let new = file.with_extension("new");
     fs::write(&new, text)?;
@@ -113,6 +117,21 @@ fn file() -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_stays_one() {
+        let folder = PathBuf::from(env!("OUT_DIR")).join("link");
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let (kept, link) = (folder.join("kept.yaml"), folder.join("monitor.yaml"));
+        fs::write(&kept, "old").unwrap();
+        std::os::unix::fs::symlink(&kept, &link).unwrap();
+
+        write(&link, "new").unwrap();
+
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "new");
+    }
 
     #[test]
     fn the_command_line_goes_over_the_kept_options() {
