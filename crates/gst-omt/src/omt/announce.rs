@@ -17,6 +17,8 @@ const MAX_FULL_NAME: usize = 63;
 /// another thread.
 const PATIENCE: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(50);
+/// Avahi names a source for about a second after its end.
+const REMNANT: Duration = Duration::from_secs(3);
 
 /// libomt's log after it asked Avahi (`OMTDiscoveryAvahi`).
 const ANNOUNCED: &str = "RegisterAddress.Success";
@@ -61,20 +63,31 @@ fn full(name: &str) -> String {
     format!("{} ({name})", glib::host_name())
 }
 
-/// Another process has the name, and libomt knows it from its search. Then
-/// it would not announce ours, and not say so either. `sources` lists what
-/// it knows; a source that just stopped may stand there a moment longer.
-pub fn look_out(name: &str, sources: impl Fn() -> Vec<String>) -> Result<(), Refusal> {
+/// Runs `start` once no other process has the name. libomt knows such from
+/// its search; it would not announce ours then, and not say so either.
+/// `sources` lists what it knows. The search may find the name while
+/// `start` runs, so that is tried again: a source that just stopped stands
+/// there a moment longer.
+pub fn when_free<T>(
+    name: &str,
+    sources: impl Fn() -> Vec<String>,
+    start: impl Fn() -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
     let full = full(name).to_lowercase();
-    let end = Instant::now() + PATIENCE;
+    let known = || sources().iter().any(|known| known.to_lowercase() == full);
+    let end = Instant::now() + REMNANT;
 
-    while sources().iter().any(|known| known.to_lowercase() == full) {
-        if Instant::now() > end {
-            return Err(Refusal::Taken);
+    loop {
+        let started = if known() {
+            Err(Refusal::Taken)
+        } else {
+            start()
+        };
+        if started.as_ref().err() != Some(&Refusal::Taken) || Instant::now() > end {
+            return started;
         }
         sleep(PAUSE);
     }
-    Ok(())
 }
 
 /// A name in use by this process, until it is dropped.
@@ -106,7 +119,7 @@ impl Drop for Claim {
 pub enum Silence {
     /// A discovery server is told, not Avahi, and that is not logged.
     Normal,
-    /// The search found the name elsewhere, perhaps since `look_out`.
+    /// The search found the name elsewhere, perhaps while it was announced.
     Taken,
 }
 
@@ -118,13 +131,11 @@ pub fn announce<T>(silence: Silence, create: impl FnOnce() -> Option<T>) -> Resu
     let (answer, answered) = channel();
     *WAITING.lock().unwrap() = Some(answer);
     let created = create().ok_or(Refusal::NoSender);
-    let silent = match silence {
-        Silence::Normal => Ok(()),
-        Silence::Taken => Err(Refusal::Taken),
-    };
-    let answer = match created {
-        Ok(_) => answered.recv_timeout(PATIENCE).unwrap_or(silent),
-        Err(_) => Ok(()),
+    let answer = match (&created, silence) {
+        (Ok(_), Silence::Taken) => answered
+            .recv_timeout(PATIENCE)
+            .unwrap_or(Err(Refusal::Taken)),
+        _ => Ok(()),
     };
     WAITING.lock().unwrap().take();
 
@@ -192,6 +203,13 @@ mod tests {
             announce(Silence::Taken, || None::<()>),
             Err(Refusal::NoSender)
         );
+    }
+
+    #[test]
+    fn nobody_waits_for_avahi_with_a_discovery_server() {
+        let start = Instant::now();
+        announce(Silence::Normal, || Some(())).unwrap();
+        assert!(start.elapsed() < PATIENCE / 2);
     }
 
     #[test]

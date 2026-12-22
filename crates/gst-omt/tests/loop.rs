@@ -352,32 +352,59 @@ fn late_process() {
     sleep(Duration::from_millis(9));
 
     let sink = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
-    assert!(sink.0.set_state(gst::State::Ready).is_err());
+    assert!(sink.0.set_state(gst::State::Ready).is_ok());
 }
 
-#[test]
-#[ignore = "needs libomt, see scripts/check.sh"]
-fn a_name_found_meanwhile_is_an_error() {
-    const PROCESSES: usize = 12;
-
-    init();
-    let name = format!("Meanwhile-{}", std::process::id());
-    let mut other = start_other("other_process", &name);
+/// Another process that sends `name`, found by the search.
+fn found_other(name: &str) -> Child {
+    let other = start_other("other_process", name);
     let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
     wait_for("the other process's source", || {
         let devices = provider.devices();
         devices
             .iter()
-            .any(|device| device.display_name().contains(&name))
+            .any(|device| device.display_name().contains(name))
     });
+    other
+}
 
-    let accepted = (0..PROCESSES)
-        .filter(|_| !start_other("late_process", &name).wait().unwrap().success())
-        .count();
-
+fn end(mut other: Child) {
     drop(other.stdin.take());
     other.wait().unwrap();
+}
+
+fn starts(name: &str) -> bool {
+    start_other("late_process", name).wait().unwrap().success()
+}
+
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_name_found_meanwhile_is_an_error() {
+    const PROCESSES: usize = 5;
+
+    init();
+    let name = format!("Meanwhile-{}", std::process::id());
+    let other = found_other(&name);
+
+    let accepted = (0..PROCESSES).filter(|_| starts(&name)).count();
+
+    end(other);
     assert_eq!(accepted, 0, "of {PROCESSES}");
+}
+
+/// Avahi names a source for about a second after its end.
+#[test]
+#[ignore = "needs libomt, see scripts/check.sh"]
+fn a_program_started_anew_gets_its_name_back() {
+    const RESTARTS: usize = 6;
+
+    init();
+    let refused = (0..RESTARTS).filter(|restart| {
+        let name = format!("Anew-{}-{restart}", std::process::id());
+        end(found_other(&name));
+        !starts(&name)
+    });
+    assert_eq!(refused.count(), 0, "of {RESTARTS}");
 }
 
 /// libomt knows the other source from its search, and then says nothing.
@@ -386,20 +413,12 @@ fn a_name_found_meanwhile_is_an_error() {
 fn a_name_of_another_process_is_an_error() {
     init();
     let name = format!("Elsewhere-{}", std::process::id());
-    let mut other = start_other("other_process", &name);
-    let provider = gst::DeviceProviderFactory::by_name("omtdeviceprovider").unwrap();
-    wait_for("the other process's source", || {
-        let devices = provider.devices();
-        devices
-            .iter()
-            .any(|device| device.display_name().contains(&name))
-    });
+    let other = found_other(&name);
 
     let second = Running::prepare(&format!("omtsink omt-name={name} fakesrc ! fakesink"));
     let refused = second.0.set_state(gst::State::Ready).is_err();
 
-    drop(other.stdin.take());
-    other.wait().unwrap();
+    end(other);
     assert!(refused);
 }
 

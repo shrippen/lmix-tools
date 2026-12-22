@@ -48,6 +48,10 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
 - Scheitert die Anmeldung einer Quelle im Netz, steht das nur in seinem
   Log. `omtsink` liest dort mit und meldet einen Fehler, ebenso bei einem
   zu langen Namen und einem, den der Prozess schon sendet.
+- Lehnt `omtsink` einen Namen ab, den ein anderes Programm sendet, kann
+  dessen Quelle aus der eigenen Suche fallen, bis das Programm neu
+  startet: `libomt` streicht beim Schließen den Eintrag gleichen Namens.
+  Der andere Sender läuft weiter (Grenze, dem Projekt noch zu melden).
 - Startet Avahi neu, meldet es seine Quellen nicht wieder an und findet
   keine neuen; bestehende Verbindungen laufen weiter. Dagegen hilft nur ein
   Neustart des Programms (Grenze, dem Projekt noch zu melden).

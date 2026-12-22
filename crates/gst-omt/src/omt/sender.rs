@@ -1,7 +1,8 @@
-use super::announce::{announce, look_out, Claim, Refusal, Silence};
+use super::announce::{announce, when_free, Claim, Refusal, Silence};
 use super::ffi::{self, Handle, Library, MediaFrame};
 use super::{Alpha, Matrix, Picture, Scan, Tally};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::sync::Arc;
 
 /// OMT_MAX_STRING_LENGTH in libomt.h.
 const MAX_STRING: usize = 1024;
@@ -32,7 +33,7 @@ pub struct Sender {
     library: &'static Library,
     handle: Handle,
     /// Freed after `handle`, when the name has left the network.
-    _claim: Claim,
+    _claim: Arc<Claim>,
 }
 
 // SAFETY: libomt locks picture, sound and metadata of a sender by itself.
@@ -58,19 +59,20 @@ impl Sender {
     /// Announces `name` as `MACHINE (name)`.
     pub fn new(name: &str, quality: i32) -> Result<Self, Refusal> {
         let library = ffi::library().map_err(|_| Refusal::NoSender)?;
-        let claim = Claim::new(name)?;
-        look_out(name, || super::sources().unwrap_or_default())?;
-        let name = CString::new(name).map_err(|_| Refusal::NoSender)?;
+        let claim = Arc::new(Claim::new(name)?);
+        let text = CString::new(name).map_err(|_| Refusal::NoSender)?;
 
-        announce(silence(library), || {
-            // SAFETY: `name` outlives the call.
-            let handle = unsafe { (library.send_create)(name.as_ptr(), quality) };
-            (!handle.is_null()).then_some(Self {
+        let create = || {
+            // SAFETY: `text` outlives the call.
+            let handle = unsafe { (library.send_create)(text.as_ptr(), quality) };
+            (!handle.is_null()).then(|| Self {
                 library,
                 handle,
-                _claim: claim,
+                _claim: claim.clone(),
             })
-        })
+        };
+        let sources = || super::sources().unwrap_or_default();
+        when_free(name, sources, || announce(silence(library), create))
     }
 
     /// The name receivers see: `MACHINE (name)`.
