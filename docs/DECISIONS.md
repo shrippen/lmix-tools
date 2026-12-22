@@ -66,6 +66,8 @@ Eigenheiten von `libomt` 1.0.0.22, auf die der Code Rücksicht nimmt:
 - Preis: höchstens 18 Kanäle je Eingang, mehr nimmt die PulseAudio-Seite mit GStreamers Plätzen
   nicht an.
 - Kanäle werden nicht gemischt (`stream.dont-remix`): Kanal 1 eines Interfaces bleibt Kanal 1.
+  PipeWire verbindet nach Platz, wo ein Gerät Plätze nennt (`FL FR RL RR`); die Brücke fragt genau
+  diese an und stellt danach die Reihenfolge des Geräts wieder her.
 - Verschwindet das Gerät, endet die Ton-Brücke mit einem Fehler, auch wenn sie das vom System
   bevorzugte genommen hat; PipeWire setzte sonst ein anderes Mikrofon ein. Der Monitor zieht um,
   denn das Bild soll weiterlaufen, ebenso `audio play` ohne `--output`.

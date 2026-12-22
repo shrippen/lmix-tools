@@ -55,13 +55,18 @@ pub fn hear_two(pad: &gst::Pad, convert: &gst::Element) {
     });
 }
 
-/// A row for each side, with a share of each channel.
 fn first_two(channels: i32) -> gst::Array {
-    let side = |heard: i32| {
-        let heard = heard.min(channels - 1);
-        gst::Array::new((0..channels).map(|channel| if channel == heard { 1f32 } else { 0.0 }))
+    let channels = channels.max(1) as usize;
+    pick(channels, &[0, 1.min(channels - 1)])
+}
+
+/// `audioconvert`'s matrix that gives some of `channels`: a row for each,
+/// with its share of every one that arrives.
+pub fn pick(channels: usize, picked: &[usize]) -> gst::Array {
+    let row = |picked: usize| {
+        gst::Array::new((0..channels).map(|channel| if channel == picked { 1f32 } else { 0.0 }))
     };
-    gst::Array::new([side(0), side(1)])
+    gst::Array::new(picked.iter().map(|picked| row(*picked)))
 }
 
 /// `volume` can lift by this much.

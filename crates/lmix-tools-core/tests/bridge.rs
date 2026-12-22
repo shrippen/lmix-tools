@@ -178,9 +178,9 @@ const LOUDSPEAKER: &str = "Audio/Sink";
 struct Device(&'static str);
 
 impl Device {
-    fn new(node: &'static str, name: &str, class: &str, channels: usize) -> Self {
-        let places: Vec<_> = (0..channels).map(|n| format!("AUX{n}")).collect();
-        let places = places.join(" ");
+    /// `places` as PipeWire names those of its channels.
+    fn new(node: &'static str, name: &str, class: &str, places: &str) -> Self {
+        let channels = places.split(' ').count();
         let properties = format!(
             "{{ factory.name=support.null-audio-sink node.name={node} \
              node.description=\"{name}\" media.class={class} object.linger=true \
@@ -217,7 +217,7 @@ fn sending(name: &str, input: Option<&str>, channels: Option<i32>) -> Send {
 #[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
 fn a_device_that_goes_ends_the_bridge() {
     lmix_tools_core::start_engine().unwrap();
-    let microphone = Device::new("null-extra", "Extra", MICROPHONE, 2);
+    let microphone = Device::new("null-extra", "Extra", MICROPHONE, "FL FR");
     run(
         "pw-metadata",
         &[
@@ -246,7 +246,7 @@ fn a_device_that_goes_ends_the_bridge() {
 #[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
 fn the_monitor_goes_on_without_its_output() {
     lmix_tools_core::start_engine().unwrap();
-    let output = Device::new("null-phones", "Phones", LOUDSPEAKER, 2);
+    let output = Device::new("null-phones", "Phones", LOUDSPEAKER, "FL FR");
     let name = unique("Unplugged");
     let _tone = patterns::start(&patterns::Settings {
         name: name.clone(),
@@ -267,25 +267,38 @@ fn the_monitor_goes_on_without_its_output() {
     monitor.watch(Duration::from_secs(3)).unwrap();
 }
 
+/// PipeWire's names of the places, in GStreamer's order.
+const PLACES: [&str; 6] = ["FL", "FR", "FC", "LFE", "RL", "RR"];
+
 /// Channel 1 the quietest, each its own level.
 fn level(channel: usize) -> f32 {
     0.05 * (channel + 1) as f32
 }
 
-/// Plays a level per channel into an output of as many channels.
-fn play_levels(node: &str, channels: usize) -> gst::Element {
-    let caps = devices::separate(channels as i32).unwrap();
+/// Plays into an output its level on each channel.
+fn play_levels(node: &str, places: &str) -> gst::Element {
+    let mut channels: Vec<_> = places.split(' ').enumerate().collect();
+    let bit = |(channel, place): &(usize, &str)| {
+        let known = PLACES.iter().position(|known| known == place);
+        known.unwrap_or(*channel)
+    };
+    channels.sort_by_key(bit);
+    let mask: u64 = channels.iter().map(|channel| 1 << bit(channel)).sum();
     let playing = gst::parse::launch(&format!(
         "appsrc name=in is-live=true format=time do-timestamp=true \
-         caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate={RATE},{caps}\" \
-         ! pulsesink device={node} stream-properties=p,stream.dont-remix=(string)true"
+         caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate={RATE},channels={},\
+         channel-mask=(bitmask){mask:#x}\" \
+         ! pulsesink device={node} stream-properties=p,stream.dont-remix=(string)true",
+        channels.len()
     ))
     .unwrap();
     let source = playing.downcast_ref::<gst::Bin>().unwrap().by_name("in");
     let source = source.unwrap().downcast::<gst_app::AppSrc>().unwrap();
-    let block: Vec<u8> = (0..RATE / 10)
-        .flat_map(|_| (0..channels).flat_map(|channel| level(channel).to_le_bytes()))
-        .collect();
+    let frame = channels
+        .iter()
+        .flat_map(|(channel, _)| level(*channel).to_le_bytes());
+    let frame: Vec<u8> = frame.collect();
+    let block = frame.repeat(RATE / 10);
     source.set_callbacks(
         gst_app::AppSrcCallbacks::builder()
             .need_data(move |source, _| {
@@ -300,32 +313,40 @@ fn play_levels(node: &str, channels: usize) -> gst::Element {
 #[test]
 #[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
 fn every_channel_of_an_input_is_sent() {
-    const CHANNELS: usize = 8;
     lmix_tools_core::start_engine().unwrap();
-    let _interface = Device::new("null-eight", "Eight", LOUDSPEAKER, CHANNELS);
-    let playing = play_levels("null-eight", CHANNELS);
-
-    let most = devices::MAX_CHANNELS;
-    for (asked, given) in [(None, CHANNELS as i32), (Some(3), 3), (Some(most), most)] {
-        let name = unique(&format!("Channels {given}"));
-        let _send = bridge::send(&sending(&name, Some("Eight"), asked)).unwrap();
+    for (places, asked) in [
+        ("AUX0 AUX1 AUX2 AUX3 AUX4 AUX5 AUX6 AUX7", None),
+        ("AUX0 AUX1 AUX2 AUX3 AUX4 AUX5 AUX6 AUX7", Some(3)),
+        ("FL FR RL RR FC LFE", None),
+        ("FL FR RL RR", Some(3)),
+        ("RL RR", None),
+        ("FL FR AUX0 AUX1", None),
+        ("MONO", None),
+    ] {
+        let _interface = Device::new("null-many", "Many", LOUDSPEAKER, places);
+        let playing = play_levels("null-many", places);
+        let name = unique("Channels");
+        let _send = bridge::send(&sending(&name, Some("Many"), asked)).unwrap();
         let channels = record_channels(&source(&name), RATE);
-        assert_eq!(channels.len(), given as usize);
 
-        for (channel, samples) in channels.iter().enumerate() {
-            let expected = if channel < CHANNELS {
-                level(channel)
-            } else {
-                0.0
-            };
-            let peak = peak(&samples[RATE / 2..]);
-            assert!(
-                (peak - expected).abs() < 0.001,
-                "{given}, {channel}: {peak}"
-            );
-        }
+        let peaks = channels.iter().map(|samples| peak(&samples[RATE / 2..]));
+        let peaks: Vec<_> = peaks.collect();
+        let count = asked.map_or(places.split(' ').count(), |asked| asked as usize);
+        let right = |(channel, peak): (usize, &f32)| (peak - level(channel)).abs() < 0.001;
+        assert_eq!(peaks.len(), count, "{places}");
+        assert!(peaks.iter().enumerate().all(right), "{places}: {peaks:?}");
+        playing.set_state(gst::State::Null).unwrap();
     }
-    playing.set_state(gst::State::Null).unwrap();
+}
+
+#[test]
+#[ignore = "needs libomt and PipeWire, see scripts/check.sh"]
+fn channels_an_input_lacks_are_refused() {
+    lmix_tools_core::start_engine().unwrap();
+
+    for channels in [0, 3] {
+        assert!(devices::input(Some(INPUT), Some(channels)).is_err());
+    }
 }
 
 #[test]
@@ -333,8 +354,8 @@ fn every_channel_of_an_input_is_sent() {
 fn two_devices_of_one_name_can_be_told_apart() {
     lmix_tools_core::start_engine().unwrap();
     let _twins = [
-        Device::new("null-left", "Twin", LOUDSPEAKER, 2),
-        Device::new("null-right", "Twin", LOUDSPEAKER, 2),
+        Device::new("null-left", "Twin", LOUDSPEAKER, "FL FR"),
+        Device::new("null-right", "Twin", LOUDSPEAKER, "FL FR"),
     ];
 
     let names = devices::names(devices::Way::Output);
