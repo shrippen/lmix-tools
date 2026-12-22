@@ -52,7 +52,9 @@ Sound between this machine and the network: a microphone, or what an output
 plays, becomes a source; channels 1 and 2 of a source play on an output. A
 device that goes ends the bridge, a source that goes is waited for. Only
 without `--output` the sound moves on with the system's choice. Channels stay
-as they are, unmixed: all of the input's or its first ones, at most 18.
+as they are, unmixed: all of the input's or its first ones, at most 18. An
+interface whose channels PipeWire would swap is refused; its profile "Pro
+Audio" works.
 
     lmix-toolsd audio devices     # of two with one name, the second by its node.name
     lmix-toolsd audio send --input "USB Audio" --name Talkback --channels 1 --gain 6
