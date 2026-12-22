@@ -31,7 +31,7 @@ are reported, but receiving works:
 
 Where only root reads the firewall's rules, keep your discovery server and
 libraries in sight, which plain `sudo` loses:
-`sudo --preserve-env=OMT_LIBRARY_PATH,GST_PLUGIN_PATH OMT_STORAGE_PATH=$HOME/.OMT lmix-toolsd doctor`.
+`sudo --preserve-env=OMT_LIBRARY_PATH,NDI_RUNTIME_DIR_V6,GST_PLUGIN_PATH OMT_STORAGE_PATH=$HOME/.OMT lmix-toolsd doctor`.
 
 A test picture and tone, on the command line or as a service
 (`packaging/systemd/lmix-tools-pattern@.service`), whose YAML file takes the
