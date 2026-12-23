@@ -1,0 +1,16 @@
+[package]
+name = "lmix-tools-core"
+description = "The lmix tools without a user interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-audio.workspace = true
+gstreamer-video.workspace = true
+libc = "0.2"
+lmix-netsource = { path = "../lmix-netsource" }

@@ -1,0 +1,26 @@
+[package]
+name = "gst-omt"
+description = "GStreamer plugin for Open Media Transport (OMT)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "gstomt"
+# cdylib: the plugin GStreamer loads. rlib: for the tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gstreamer.workspace = true
+gstreamer-audio.workspace = true
+gstreamer-base.workspace = true
+gstreamer-video.workspace = true
+libloading = "0.9"
+
+[dev-dependencies]
+gstreamer-app.workspace = true
+
+[build-dependencies]
+gst-plugin-version-helper = "0.8"

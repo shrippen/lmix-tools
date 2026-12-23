@@ -1,0 +1,140 @@
+# Public mirror: Gitea pushes every branch here on each commit. This runs
+# scripts/check.sh and reports the result back to the commit on Gitea as
+# the status "github / test", where the pull requests live. There are no
+# pull requests on GitHub, so everything runs on push, on every path.
+#
+# core: Ubuntu 24.04 (GStreamer 1.24, as lmix's engine): structure limits,
+# format, lints and tests of everything without Qt; then OMT through the
+# official library, built from its source; then the audio bridge between
+# sound devices without hardware.
+# ui: Arch, for the Qt 6 of the development machine: the window, offscreen;
+# then with an OMT source on a virtual screen, by its picture and keys.
+#
+# Stays local: everything with an NDI runtime (proprietary, never fetched
+# here), vMix, a sound card or a real screen.
+#
+# Needs the secret GITEA_TOKEN: a Gitea token with write access to the
+# repository (commit statuses).
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+# No concurrency group: every commit runs to the end and keeps its status.
+
+permissions:
+  contents: read
+
+env:
+  GITEA_STATUS: https://git.arianw.de/api/v1/repos/shrippen/lmix-tools/statuses/${{ github.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  pending:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      # A missing status is no reason to fail the checks.
+      - name: Report pending to Gitea
+        run: |
+          curl -fsS -X POST "$GITEA_STATUS" \
+            -H "Authorization: token $GITEA_TOKEN" -H "Content-Type: application/json" \
+            -d "{\"state\":\"pending\",\"context\":\"github / test\",\"description\":\"running\",\"target_url\":\"$RUN_URL\"}" \
+            || echo "::warning::Gitea status not reported"
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+
+  core:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      # apt's pipx is too old for `pipx run <file>`. pip cannot replace the
+      # `packaging` that apt installs, so it goes beside it.
+      - name: Tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates \
+            build-essential pkg-config python3-pip python3-venv \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            clang dotnet-sdk-10.0 zlib1g-dev avahi-daemon dbus \
+            pipewire pipewire-pulse wireplumber
+          pip install -q --break-system-packages --ignore-installed packaging pipx
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c rustfmt -c clippy
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$HOME/.cargo/env"
+          scripts/check.sh core
+
+      # OMT finds its sources through Avahi, which a container does not run.
+      - name: OMT
+        run: |
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+          avahi-daemon --daemonize --no-rlimits
+          . "$HOME/.cargo/env"
+          scripts/check.sh omt
+
+      - name: Sound
+        run: |
+          . "$HOME/.cargo/env"
+          scripts/check.sh sound
+
+  ui:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed git nodejs rust base-devel \
+            qt6-base qt6-declarative qt6-tools gstreamer gst-plugins-base \
+            gst-plugins-good gst-plugins-bad gst-plugin-qml6 mesa kirigami \
+            xorg-server-xvfb openbox xdotool xorg-xrandr ttf-dejavu \
+            clang dotnet-sdk zlib avahi dbus
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          scripts/check.sh ui
+
+      - name: Window
+        run: |
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+          avahi-daemon --daemonize --no-rlimits
+          scripts/check.sh window
+
+  # Also runs when a check failed or was cancelled, so Gitea never keeps
+  # a stale "pending".
+  report:
+    needs: [pending, core, ui]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report result to Gitea
+        run: |
+          if [ "$CORE $UI" = "success success" ]; then
+            state=success
+          elif echo "$CORE $UI" | grep -qw failure; then
+            state=failure
+          else
+            state=error
+          fi
+          curl -fsS -X POST "$GITEA_STATUS" \
+            -H "Authorization: token $GITEA_TOKEN" -H "Content-Type: application/json" \
+            -d "{\"state\":\"$state\",\"context\":\"github / test\",\"description\":\"core $CORE, ui $UI\",\"target_url\":\"$RUN_URL\"}"
+        env:
+          CORE: ${{ needs.core.result }}
+          UI: ${{ needs.ui.result }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}

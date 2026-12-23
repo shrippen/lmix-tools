@@ -1,0 +1,16 @@
+[package]
+name = "lmix-toolsd"
+description = "The lmix tools as a service and on the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+lmix-netsource = { path = "../lmix-netsource" }
+lmix-tools-core = { path = "../lmix-tools-core" }
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+signal-hook = "0.4"
