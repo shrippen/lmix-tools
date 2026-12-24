@@ -1,15 +1,19 @@
 # lmix tools
 
-Linux tools for NDI and OMT: monitor, test patterns, screen capture,
-virtual camera, discovery, analysis, audio bridge, recorder, converter,
-scopes and web viewer. One code base, two programs: `lmix-tools` with a
-window, `lmix-toolsd` as a service and on the command line.
+Linux tools for NDI and OMT, for live productions. One code base, two programs: `lmix-tools`
+with a window, `lmix-toolsd` as a service and on the command line.
+
+- Monitor (window)
+- Test patterns with tone
+- Audio bridge between sound devices and network sources
+- Source list and discovery servers
+- `doctor`: checks whether the machine is ready
+- OMT elements for GStreamer (`omtsrc`, `omtsink`)
 
 Sibling of [lmix](https://github.com/shrippen/lmix), the live mixer and
 show controller; both share the GStreamer elements and parts of the UI.
 
-Status: the OMT elements for GStreamer, the source list, the test patterns,
-the monitor, the audio bridge and `doctor` work. Requirements: `docs/LASTENHEFT.md`.
+Requirements and planned tools: [`docs/LASTENHEFT.md`](docs/LASTENHEFT.md).
 
 Build (Rust, GStreamer 1.24 or newer; Qt 6 for the window):
 
@@ -76,4 +80,7 @@ It needs the Avahi service (`avahi-daemon`) and a kernel with IPv6. Its log:
 NDI® is a registered trademark of Vizrt NDI AB. lmix tools loads the NDI
 runtime when it is installed and ships no part of it.
 
-License: MIT.
+Checks as in CI: `scripts/check.sh core|omt|sound|ui|window` (what each needs is listed in the
+script).
+
+License: [MIT](LICENSE).
